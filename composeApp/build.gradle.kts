@@ -152,3 +152,50 @@ compose.desktop {
 tasks.withType<JavaExec>().configureEach {
     environment("_JAVA_AWT_WM_NONREPARENTING", "1")
 }
+
+if (System.getProperty("os.name").lowercase().contains("linux")) {
+    tasks.configureEach {
+        if (name == "createDistributable" || name == "createReleaseDistributable") {
+            doLast {
+                val binariesDir = layout.buildDirectory.dir("compose/binaries").get().asFile
+                binariesDir.walkTopDown()
+                    .filter { it.isFile && it.name == "MeshExpressive" && it.parentFile?.name == "bin" }
+                    .forEach { launcher ->
+                        val appRoot = launcher.parentFile.parentFile
+                        val appLibDir = File(appRoot, "lib/app")
+                        if (appLibDir.exists()) {
+                            launcher.writeText(
+                                """
+                                #!/usr/bin/env sh
+                                set -eu
+                                SCRIPT_DIR="${'$'}(CDPATH= cd -- "${'$'}(dirname -- "${'$'}0")" && pwd)"
+                                APP_ROOT="${'$'}(dirname -- "${'$'}SCRIPT_DIR")"
+                                JAVA_BIN="${'$'}APP_ROOT/lib/runtime/bin/java"
+                                if [ ! -x "${'$'}JAVA_BIN" ]; then
+                                  JAVA_BIN="${'$'}(command -v java || true)"
+                                fi
+                                if [ -z "${'$'}JAVA_BIN" ] || [ ! -x "${'$'}JAVA_BIN" ]; then
+                                  for cand in /usr/lib/jvm/default-runtime/bin/java /usr/lib/jvm/default/bin/java /usr/lib/jvm/java-21-openjdk/bin/java; do
+                                    if [ -x "${'$'}cand" ]; then
+                                      JAVA_BIN="${'$'}cand"
+                                      break
+                                    fi
+                                  done
+                                fi
+                                export _JAVA_AWT_WM_NONREPARENTING=1
+                                exec "${'$'}JAVA_BIN" \
+                                  -Djava.library.path="${'$'}APP_ROOT/lib/app" \
+                                  -Dcompose.application.resources.dir="${'$'}APP_ROOT/lib/app/resources" \
+                                  -Dsun.awt.noerasebackground=true \
+                                  -Dskiko.vsync.enabled=false \
+                                  -cp "${'$'}APP_ROOT/lib/app/*" \
+                                  ru.mesh.expressive.MainKt "${'$'}@"
+                                """.trimIndent() + "\n"
+                            )
+                            launcher.setExecutable(true, false)
+                        }
+                    }
+            }
+        }
+    }
+}
