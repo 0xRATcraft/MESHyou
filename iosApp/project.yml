@@ -10,10 +10,6 @@ targets:
     platform: iOS
     sources:
       - path: iosApp
-        excludes:
-          - Assets.xcassets
-    resources:
-      - path: iosApp/Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ru.mesh.expressive
@@ -29,5 +25,5 @@ targets:
           - "$(inherited)"
           - "-lc++"
     dependencies:
-      - framework: ../composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+      - framework: ../composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
         embed: false

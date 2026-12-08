@@ -13,7 +13,7 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
     permissions:
       contents: write
@@ -34,16 +34,32 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Build ComposeApp Framework (iosArm64)
+      - name: Build ComposeApp XCFramework
         run: |
-          ./gradlew :composeApp:linkDebugFrameworkIosArm64 --no-daemon
+          ./gradlew :composeApp:linkDebugFrameworkIosArm64 :composeApp:linkDebugFrameworkIosX64 --no-daemon
           mkdir -p composeApp/build/bin/iosArm64/releaseFramework
-          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
-          cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
+          xcodebuild -create-xcframework \
+            -framework composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
+            -framework composeApp/build/bin/iosX64/debugFramework/ComposeApp.framework \
+            -output composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
 
       - name: Generate Xcode Project
         working-directory: iosApp
         run: xcodegen generate
+
+      - name: Validate iOS simulator build
+        working-directory: iosApp
+        run: |
+          xcodebuild build \
+            -project MeshExpressive.xcodeproj \
+            -scheme MeshExpressive \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Archive unsigned iOS App
         working-directory: iosApp
@@ -71,7 +87,12 @@ jobs:
 
           mkdir -p build/ipa/Payload
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
-          (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
+           (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
+
+           unzip -l "build/$IPA_NAME" | grep -q 'Payload/MeshExpressive.app/Assets.car'
+           unzip -p "build/$IPA_NAME" Payload/MeshExpressive.app/Info.plist > build/ipa/Info.plist
+           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" build/ipa/Info.plist >/dev/null
+           shasum -a 256 "build/$IPA_NAME" | tee "build/$IPA_NAME.sha256"
 
           echo "ipa_path=build/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
@@ -81,7 +102,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.ipa_name }}
-          path: ${{ steps.package.outputs.ipa_path }}
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.ipa_path }}.sha256
 
       - name: Upload IPA to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''

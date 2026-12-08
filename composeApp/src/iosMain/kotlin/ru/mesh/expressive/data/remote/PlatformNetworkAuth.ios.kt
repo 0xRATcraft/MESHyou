@@ -99,7 +99,7 @@ internal suspend fun openOAuthSession(url: String): Result<String> = withContext
                 } else {
                     Result.failure(IllegalStateException(errorMessage ?: "Не удалось открыть окно входа"))
                 }
-                continuation.resume(result)
+                if (continuation.isActive) continuation.resume(result)
             }
         })
         continuation.invokeOnCancellation { presenter.cancel() }

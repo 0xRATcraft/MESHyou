@@ -72,10 +72,7 @@ final class OAuthPresenter: NSObject, IOSOAuthPresenter {
         self.presentationContext = context
         self.session = session
         self.attempt = attempt
-        if !session.start() {
-            clearSession()
-            completion.complete(redirectUrl: nil, errorMessage: "Не удалось открыть окно входа")
-        }
+        session.start()
     }
 
     @MainActor
