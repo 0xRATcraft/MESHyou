@@ -25,5 +25,5 @@ targets:
           - "$(inherited)"
           - "-lc++"
     dependencies:
-      - framework: ../composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
+      - framework: ../composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
         embed: false

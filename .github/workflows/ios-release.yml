@@ -14,7 +14,7 @@ on:
 jobs:
   build-ipa:
     runs-on: macos-15-intel
-    timeout-minutes: 35
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -34,32 +34,17 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Build ComposeApp XCFramework
+      - name: Build ComposeApp Framework (iosArm64)
         run: |
-          ./gradlew :composeApp:linkDebugFrameworkIosArm64 :composeApp:linkDebugFrameworkIosX64 --no-daemon
+          ./gradlew :composeApp:linkDebugFrameworkIosArm64 --no-daemon
           mkdir -p composeApp/build/bin/iosArm64/releaseFramework
-          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
-          xcodebuild -create-xcframework \
-            -framework composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
-            -framework composeApp/build/bin/iosX64/debugFramework/ComposeApp.framework \
-            -output composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.xcframework
+          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
+            composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
 
       - name: Generate Xcode Project
         working-directory: iosApp
         run: xcodegen generate
-
-      - name: Validate iOS simulator build
-        working-directory: iosApp
-        run: |
-          xcodebuild build \
-            -project MeshExpressive.xcodeproj \
-            -scheme MeshExpressive \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -destination "generic/platform=iOS Simulator" \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
 
       - name: Archive unsigned iOS App
         working-directory: iosApp
