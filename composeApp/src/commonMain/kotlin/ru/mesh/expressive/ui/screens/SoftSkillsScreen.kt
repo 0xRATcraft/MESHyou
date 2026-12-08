@@ -401,7 +401,7 @@ private fun SoftSkillsHeroCard(
                             if (selectedTeacher != null) {
                                 append("Фильтр: ${selectedTeacher.teacherFio}")
                             } else {
-                                append("Оценили учителей: ${state.teachers.size}")
+                                append("Оценили учителей: ${state.teachers.count { it.answeredCount > 0 }}")
                             }
                             if (studentAvg != null) {
                                 append(" • Моя: ${studentAvg.roundToInt()}%")
@@ -638,8 +638,10 @@ private fun TeacherDeanonSection(
                 // Individual Deanon Teacher Cards
                 items(teachers, key = { it.staffId }) { teacher ->
                     val isSelected = selectedStaffId == teacher.staffId
-                    val isDark = isSystemInDarkTheme()
-                    val scoreColor = semanticScoreColor(teacher.averageWeight.roundToInt(), isDark)
+                    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+                    val scoreColor = teacher.averageWeight
+                        ?.let { semanticScoreColor(it.roundToInt(), isDark) }
+                        ?: MaterialTheme.colorScheme.outline
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -662,7 +664,7 @@ private fun TeacherDeanonSection(
                                     color = scoreColor.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        text = "${teacher.averageWeight.roundToInt()}%",
+                                        text = teacher.averageWeight?.let { "${it.roundToInt()}%" } ?: "Нет оценок",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = scoreColor,
@@ -686,7 +688,7 @@ private fun TeacherDeanonSection(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Ответов: ${teacher.answeredCount}",
+                                text = "Оценок: ${teacher.answeredCount}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -762,7 +764,7 @@ private fun SkillQuestionCard(
     selectedStaffId: Long?,
     showAllTeachersBreakdown: Boolean
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     val teacherWeight = question.teacherWeightFor(selectedStaffId)
     val teacherText = question.teacherAnswerTextFor(selectedStaffId)
     val studentWeight = question.studentWeight
@@ -828,7 +830,12 @@ private fun SkillQuestionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         question.teacherEntries.forEach { entry ->
-                            val entryColor = semanticScoreColor(entry.answerWeight, isDark)
+                            val isGraded = entry.answerWeight > 0
+                            val entryColor = if (isGraded) {
+                                semanticScoreColor(entry.answerWeight, isDark)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -853,10 +860,14 @@ private fun SkillQuestionCard(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
                                     shape = PillShape,
-                                    color = entryColor.copy(alpha = 0.16f)
+                                    color = if (isGraded) {
+                                        entryColor.copy(alpha = 0.16f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                    }
                                 ) {
                                     Text(
-                                        text = "${entry.answerWeight}%",
+                                        text = if (isGraded) "${entry.answerWeight}%" else "—",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = entryColor,
@@ -954,10 +965,11 @@ private fun SelfEvaluationModalSheet(
     val options = remember(state.answerOptions) {
         state.answerOptions.ifEmpty {
             listOf(
-                SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 0),
-                SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 25),
-                SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 50),
-                SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100)
+                SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 25),
+                SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 50),
+                SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 75),
+                SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100),
+                SoftSkillsAnswerOptionDTO(5L, "Затрудняюсь ответить", 0)
             )
         }.sortedBy { it.answerWeight }
     }
@@ -969,7 +981,7 @@ private fun SelfEvaluationModalSheet(
     val selectedMap = remember(state.selectedPeriodId) {
         mutableStateMapOf<Long, Long>().apply {
             allQuestions.forEach { q ->
-                val initial = q.studentAnswerId ?: options.firstOrNull()?.answerId
+                val initial = q.studentAnswerId?.takeIf { it > 0L }
                 if (initial != null) put(q.questionId, initial)
             }
         }
@@ -1058,8 +1070,10 @@ private fun SelfEvaluationModalSheet(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
-                                val currentAnsId = selectedMap[q.questionId] ?: options.first().answerId
-                                val currentOpt = options.firstOrNull { it.answerId == currentAnsId } ?: options.first()
+                                val currentAnsId = selectedMap[q.questionId]
+                                val currentOpt = currentAnsId?.let { id ->
+                                    options.firstOrNull { it.answerId == id }
+                                }
                                 M3ConnectedButtonGroup(
                                     items = options,
                                     selectedItem = currentOpt,
@@ -1069,7 +1083,7 @@ private fun SelfEvaluationModalSheet(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
-                                    text = currentOpt.answer.orEmpty(),
+                                    text = currentOpt?.answer.orEmpty().ifBlank { "Не заполнено" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

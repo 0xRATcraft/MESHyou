@@ -18,6 +18,27 @@ data class MoskvenokSettings(
     @SerialName("favorites") val favorites: List<Int>? = null
 )
 
+/**
+ * Тело POST /settings/refresh.
+ *
+ * Официальное приложение вызывает этот запрос сразу после входа. Для нового
+ * устройства именно он переводит сервер из состояния `202 refresh` в готовый
+ * список документов. Платформа в теле не обязательна, но повторяет запрос My ID.
+ */
+@Serializable
+data class MoskvenokSessionRefreshRequest(
+    @SerialName("platform") val platform: String = "android"
+)
+
+@Serializable
+data class MoskvenokSessionRefreshResponse(
+    @SerialName("docs") val docs: Int? = null,
+    @SerialName("favs") val favs: Int? = null,
+    @SerialName("doc_usersettings_empty") val docUsersettingsEmpty: String? = null,
+    @SerialName("refresh") val refresh: Int? = null,
+    @SerialName("message") val message: String? = null
+)
+
 @Serializable
 data class MoskvenokObjectsResponse(
     @SerialName("groups") val groups: List<MoskvenokGroup>? = null,
@@ -85,6 +106,29 @@ class MoskvenokApiService(private val client: HttpClient) {
     suspend fun settings(headers: Map<String, String>): ApiResponse<MoskvenokSettings> =
         getJson("$base/api/v3/edm/mp/settings/docs", headers)
 
+    suspend fun refreshSession(
+        headers: Map<String, String>,
+        body: MoskvenokSessionRefreshRequest
+    ): ApiResponse<MoskvenokSessionRefreshResponse> {
+        return try {
+            val resp = client.post("$base/api/v3/edm/mp/settings/refresh") {
+                headers.forEach { (k, v) ->
+                    if (!k.equals("Content-Type", ignoreCase = true)) header(k, v)
+                }
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+            val code = resp.status.value
+            val txt = runCatching { resp.bodyAsText() }.getOrDefault("")
+            val parsed = if (txt.isNotBlank() && code in 200..299) {
+                runCatching { meshJson.decodeFromString<MoskvenokSessionRefreshResponse>(txt) }.getOrNull()
+            } else null
+            ApiResponse(statusCode = code, data = parsed, errorText = if (code !in 200..299) txt else null)
+        } catch (e: Exception) {
+            ApiResponse(statusCode = 0, errorText = e.message)
+        }
+    }
+
     suspend fun saveSettings(
         headers: Map<String, String>,
         body: MoskvenokSettings
@@ -120,6 +164,9 @@ object MoskvenokApi {
     const val MOSKVENOK_DOC_ID = 22
     private const val PLATFORM = "android"
     private const val CALLBACK_MARK = "/api/v1/edm/auth/login_callback/"
+    private const val MIN_REFRESH_SECONDS = 1
+    private const val MAX_REFRESH_SECONDS = 30
+    private const val DEFAULT_REFRESH_SECONDS = 5
 
     private const val API_UA = "mosdoc/2.17.0-store.3005 (Android; ONEPLUS CPH2719; 16)"
     private const val OAUTH_UA =
@@ -176,10 +223,28 @@ object MoskvenokApi {
         }
 
     fun isProcessing(response: MoskvenokObjectsResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
 
     fun isProcessing(response: MoskvenokDocumentResponse?): Boolean =
-        response?.refresh?.let { it != 0 } == true && response.message != null
+        response?.refresh?.let { it > 0 } == true
+
+    fun isProcessing(response: MoskvenokSessionRefreshResponse?): Boolean =
+        response?.refresh?.let { it > 0 } == true
+
+    /**
+     * Официальное приложение (ru.mos.myid) при HTTP 202 / `refresh` показывает
+     * экран «Идёт обработка документов» и повторяет запрос через `refresh` секунд.
+     *
+     * `refresh` — это пауза в секундах, а не флаг: сервер присылает `1`, `5` и т.п.
+     * Значение ограничиваем, чтобы не зависнуть на минуты и не спамить сервер.
+     */
+    fun refreshDelayMs(refresh: Int?): Long {
+        val seconds = refresh
+            ?.takeIf { it > 0 }
+            ?.coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS)
+            ?: DEFAULT_REFRESH_SECONDS
+        return seconds * 1_000L
+    }
 
     fun barcodePayload(document: MoskvenokDocumentResponse?): String? =
         document?.barcodePayload

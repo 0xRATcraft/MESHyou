@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -71,6 +72,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -124,6 +126,7 @@ import ru.mesh.expressive.ui.theme.MoskvionokBlue
 import ru.mesh.expressive.ui.theme.PillShape
 import ru.mesh.expressive.ui.theme.ScoreGreen
 import ru.mesh.expressive.util.DateUtils
+import ru.mesh.expressive.util.ProfileNameFormatter
 import kotlin.math.roundToInt
 
 /**
@@ -170,7 +173,9 @@ fun RecentMarksDashboardSection(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .cardBackdropBlur(ExpressiveCardShape),
         shape = ExpressiveCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -903,18 +908,20 @@ fun AddDashboardBlockMenu(
                 animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f)
             )
     ) {
+        val menuShape = RoundedCornerShape(24.dp)
         Surface(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .heightIn(max = 430.dp)
+                .cardBackdropBlur(menuShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 ),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = menuShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -1176,6 +1183,7 @@ private fun DashboardBlockMiniPreview(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(30.dp)
@@ -1183,20 +1191,37 @@ private fun DashboardBlockMiniPreview(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
+                        when {
+                            display.initials.isNotBlank() -> Text(
+                                text = display.initials,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            display.isError -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = display.name,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            else -> CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                     }
                     Column {
+                        val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (profile.firstName.isNotBlank()) "Привет, ${profile.firstName}!" else "Привет, Ученик!",
+                            text = when {
+                                firstName.isNotBlank() -> "Привет, $firstName!"
+                                display.isError || display.isLoading -> display.name
+                                else -> "Привет!"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
                             text = profile.className.ifBlank { "10 «А» · Школа МЭШ" },

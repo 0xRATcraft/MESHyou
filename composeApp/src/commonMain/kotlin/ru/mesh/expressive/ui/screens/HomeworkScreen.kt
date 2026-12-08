@@ -1,5 +1,7 @@
 package ru.mesh.expressive.ui.screens
 
+import kotlinx.datetime.toLocalDateTime
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,8 +121,13 @@ fun HomeworkContent(
     initialFilter: String = "На завтра"
 ) {
     var filter by remember { mutableStateOf(initialFilter) }
-    val filters = remember { listOf("На сегодня", "На завтра", "Все", "Активные", "с ЦДЗ") }
+    val filters = remember { listOf("На сегодня", "На завтра", "Все", "Прошлые", "Активные", "с ЦДЗ") }
     val nextSchoolDayInfo = remember { computeNextSchoolDayInfo() }
+    val todayIso = remember {
+        kotlinx.datetime.Clock.System.now()
+            .toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+            .date.toString()
+    }
     val clipboardManager = LocalClipboardManager.current
     var copiedTomorrow by remember { mutableStateOf(false) }
 
@@ -144,18 +151,22 @@ fun HomeworkContent(
         homeworkList.count { !it.isDone && it.hasDigitalTest }
     }
 
-    val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework) {
+    val filteredList = remember(homeworkList, filter, nextSchoolDayInfo, hideCompletedHomework, todayIso) {
         val baseList = if (hideCompletedHomework) homeworkList.filter { !it.isDone } else homeworkList
         when (filter) {
             "На сегодня" -> baseList.filter { it.matchesToday() }
             "На завтра" -> baseList.filter { it.matchesNextSchoolDay(nextSchoolDayInfo) }
+            "Прошлые" -> baseList.filter { hw ->
+                val iso = hw.rawTargetDate.ifBlank { hw.rawDueDate }.substringBefore("T").trim()
+                iso.isNotBlank() && iso < todayIso
+            }
             "Активные" -> baseList.filter { !it.isDone }
             "с ЦДЗ" -> baseList.filter { it.hasDigitalTest }
             else -> baseList
         }
     }
 
-    val entries = remember(filteredList, filter) {
+    val entries = remember(filteredList, filter, todayIso) {
         if (filteredList.isEmpty()) {
             emptyList()
         } else if (filter == "На завтра" || filter == "На сегодня") {
@@ -202,8 +213,24 @@ fun HomeworkContent(
                     hw.targetDate.ifBlank { hw.dueDate }.ifBlank { "no_date" }
                 }
             }
+            val isoRegex = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+            val orderedGroups = if (filter == "Прошлые") {
+                grouped.entries.sortedByDescending { it.key }
+            } else {
+                val (pastEntries, upcomingOrOther) = grouped.entries.partition { (key, _) ->
+                    isoRegex.matches(key) && key < todayIso
+                }
+                val sortedUpcoming = upcomingOrOther.sortedBy { (key, _) ->
+                    if (isoRegex.matches(key)) key else "9999-99-99"
+                }
+                val sortedPast = pastEntries.sortedByDescending { it.key }
+                sortedUpcoming + sortedPast
+            }
             buildList {
-                grouped.entries.forEachIndexed { gIdx, (groupKey, groupItems) ->
+                orderedGroups.forEachIndexed { gIdx, (groupKey, rawItems) ->
+                    val groupItems = rawItems.sortedWith(
+                        compareBy<HomeworkItem> { it.isDone }.thenBy { it.subject }
+                    )
                     val first = groupItems.first()
                     val iso = first.rawTargetDate.ifBlank { first.rawDueDate }.substringBefore("T").trim()
                     val headerTitle = when {

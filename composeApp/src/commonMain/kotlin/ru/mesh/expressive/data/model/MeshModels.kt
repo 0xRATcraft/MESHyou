@@ -68,6 +68,25 @@ data class StudentProfile(
 )
 
 /**
+ * Краткие данные ребёнка для переключения профилей в родительском аккаунте
+ */
+@Serializable
+data class ChildProfileSummary(
+    val id: String,
+    val firstName: String = "",
+    val lastName: String = "",
+    val middleName: String = "",
+    val className: String = "",
+    val schoolName: String = ""
+) {
+    val fullName: String
+        get() = listOf(lastName, firstName, middleName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { "Ребёнок #$id" }
+}
+
+/**
  * Элемент расписания уроков
  */
 @Serializable
@@ -137,7 +156,9 @@ data class LessonMaterialItem(
     val isFile: Boolean = false,
     val isDone: Boolean = false,
     val needsReview: Boolean = false,
-    val resultScoreText: String? = null
+    val resultScoreText: String? = null,
+    val materialUuid: String? = null,
+    val homeworkEntryId: Long? = null
 )
 
 @Serializable
@@ -504,6 +525,16 @@ data class SubjectMarksShortResponseDTO(
 )
 
 @Serializable
+data class SubjectMarksForSubjectResponseDTO(
+    @SerialName("subject_id") val subjectId: Long? = null,
+    @SerialName("subject_name") val subjectName: String? = null,
+    @SerialName("average") val average: String? = null,
+    @SerialName("average_by_all") val averageByAll: String? = null,
+    @SerialName("dynamic") val dynamic: String? = null,
+    @SerialName("periods") val periods: List<SubjectMarksPeriodItemDTO>? = null
+)
+
+@Serializable
 data class SubjectMarksShortItemDTO(
     @SerialName("subject_id") val subjectId: Long? = null,
     @SerialName("subject_name") val subjectName: String? = null,
@@ -600,6 +631,7 @@ data class HomeworkMaterialRef(
 data class HomeworkItem(
     val id: String = "",
     val homeworkEntryStudentId: Long? = null,
+    val homeworkEntryId: Long? = null,
     val lessonId: Long? = null,
     val subject: String = "",
     val subjectId: Long = 0L,
@@ -1161,7 +1193,18 @@ data class MealsBalance(
     val hotMealSubscribed: Boolean = false,
     val cardId: String = "",
     val transactions: List<MealTransaction> = emptyList(),
-    val menuItems: List<MealMenuItem>? = emptyList()
+    val menuItems: List<MealMenuItem>? = emptyList(),
+    val preorders: List<MealPreorderItem>? = emptyList()
+)
+
+@Serializable
+data class MealPreorderItem(
+    val id: String = "",
+    val date: String = "",
+    val title: String = "",
+    val dishes: List<String> = emptyList(),
+    val priceRub: Double = 0.0,
+    val status: Int = 0
 )
 
 @Serializable

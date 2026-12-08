@@ -1,0 +1,28 @@
+name: MeshExpressive
+options:
+  bundleIdPrefix: ru.mesh.expressive
+  deploymentTarget:
+    iOS: "15.0"
+
+targets:
+  MeshExpressive:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ru.mesh.expressive
+        INFOPLIST_FILE: iosApp/Info.plist
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: NO
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lc++"
+    dependencies:
+      - framework: ../composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+        embed: false

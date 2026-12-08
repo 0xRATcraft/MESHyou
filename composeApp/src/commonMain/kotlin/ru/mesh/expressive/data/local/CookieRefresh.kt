@@ -96,33 +96,39 @@ object CookieRefresh {
         client: HttpClient = MeshNetworkClient.noRedirectHttpClient
     ): Result? {
         if (jar.isEmpty()) return null
-        val cookies = LinkedHashMap(jar)
-        val old = cookies["aupd_token"]
-        if (old.isNullOrBlank()) return null
-        RegionDiagnosticsLog.log(TAG, "cookie refresh started (${cookies.size} cookies)")
+        return try {
+            val cookies = LinkedHashMap(jar)
+            val old = cookies["aupd_token"]
+            if (old.isNullOrBlank()) return null
+            RegionDiagnosticsLog.log(TAG, "cookie refresh started (${cookies.size} cookies)")
 
-        var response = get(client, "$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies) ?: return null
-        val oauth = response.location?.let { resolve(response.url, it) }
-            ?: oauthUrlFromHtml(response.body)
-            ?: run {
-                RegionDiagnosticsLog.log(TAG, "cookie refresh: no OAuth entry")
+            var response = get(client, "$SCHOOL/v3/auth/sudir/login", "$SCHOOL/", cookies) ?: return null
+            val oauth = response.location?.let { resolve(response.url, it) }
+                ?: oauthUrlFromHtml(response.body)
+                ?: run {
+                    RegionDiagnosticsLog.log(TAG, "cookie refresh: no OAuth entry")
+                    return null
+                }
+
+            response = get(client, oauth, "$SCHOOL/", cookies) ?: return null
+            val callback = response.location?.let { resolve(response.url, it) } ?: return null
+            if (!isCallbackUrl(callback)) {
+                RegionDiagnosticsLog.log(TAG, "cookie refresh: OAuth did not reach callback")
                 return null
             }
 
-        response = get(client, oauth, "$SCHOOL/", cookies) ?: return null
-        val callback = response.location?.let { resolve(response.url, it) } ?: return null
-        if (!isCallbackUrl(callback)) {
-            RegionDiagnosticsLog.log(TAG, "cookie refresh: OAuth did not reach callback")
-            return null
+            get(client, callback, oauth, cookies)
+            val fresh = cookies["aupd_token"]?.takeIf { it.isNotBlank() && it != old } ?: run {
+                RegionDiagnosticsLog.log(TAG, "cookie refresh: aupd_token was not rotated")
+                return null
+            }
+            RegionDiagnosticsLog.log(TAG, "cookie refresh: token renewed")
+            Result(fresh, cookies)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            RegionDiagnosticsLog.log(TAG, "cookie refresh failed: ${e.message}")
+            null
         }
-
-        get(client, callback, oauth, cookies)
-        val fresh = cookies["aupd_token"]?.takeIf { it.isNotBlank() && it != old } ?: run {
-            RegionDiagnosticsLog.log(TAG, "cookie refresh: aupd_token was not rotated")
-            return null
-        }
-        RegionDiagnosticsLog.log(TAG, "cookie refresh: token renewed")
-        return Result(fresh, cookies)
     }
 
     private class Http(val url: String, val location: String?, val body: String)

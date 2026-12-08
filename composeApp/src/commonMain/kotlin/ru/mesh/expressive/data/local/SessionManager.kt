@@ -4,6 +4,7 @@ import com.russhwolf.settings.Settings
 import kotlinx.serialization.encodeToString
 import ru.mesh.expressive.data.model.AcademicClassRankItem
 import ru.mesh.expressive.data.model.AttendanceSummary
+import ru.mesh.expressive.data.model.ChildProfileSummary
 import ru.mesh.expressive.data.model.ClassmateItem
 import ru.mesh.expressive.data.model.CorePeriodItemDTO
 import ru.mesh.expressive.data.model.CustomClubItem
@@ -20,6 +21,7 @@ import ru.mesh.expressive.data.model.PortfolioDiagnosticItem
 import ru.mesh.expressive.data.model.ProfileRewardItem
 import ru.mesh.expressive.data.model.RatingInfo
 import ru.mesh.expressive.data.model.RewardItem
+import ru.mesh.expressive.data.model.SoftSkillsPeriodsCache
 import ru.mesh.expressive.data.model.StarLeaderItem
 import ru.mesh.expressive.data.model.StudentProfile
 import ru.mesh.expressive.data.model.SubjectSummary
@@ -301,6 +303,21 @@ class SessionManager(
         get() = settings.getBoolean("oauth_client_is_college", getActiveRegion().isCollege)
         set(value) = settings.putBoolean("oauth_client_is_college", value)
 
+    var selectedChildId: String?
+        get() = settings.getStringOrNull("selected_child_id")
+        set(value) {
+            if (value == null) settings.remove("selected_child_id")
+            else settings.putString("selected_child_id", value)
+        }
+
+    var isParentAccount: Boolean
+        get() = settings.getBoolean("is_parent_account", false)
+        set(value) = settings.putBoolean("is_parent_account", value)
+
+    var cachedChildrenList: List<ChildProfileSummary>?
+        get() = getJson("cached_children_list")
+        set(value) = saveJson("cached_children_list", value)
+
     fun clearSessionIdentity(clearProfileId: Boolean = true) {
         if (clearProfileId) settings.remove("profile_id")
         settings.remove("person_id")
@@ -309,6 +326,9 @@ class SessionManager(
         settings.remove("class_unit_id")
         settings.remove("college_role_id")
         settings.remove("mos_id_session")
+        settings.remove("selected_child_id")
+        settings.remove("is_parent_account")
+        settings.remove("cached_children_list")
         RegionRegistry.setCollegeRoleId("32")
     }
 
@@ -427,6 +447,86 @@ class SessionManager(
         get() = settings.getBoolean("is_amoled_dark", false)
         set(value) = settings.putBoolean("is_amoled_dark", value)
 
+    var appFontId: String
+        get() = settings.getString("app_font_id", "SYSTEM")
+        set(value) = settings.putString("app_font_id", value)
+
+    var appFontScale: Float
+        get() = settings.getFloat("app_font_scale", 1.0f).coerceIn(0.8f, 1.3f)
+        set(value) = settings.putFloat("app_font_scale", value.coerceIn(0.8f, 1.3f))
+
+    var appFontWeightDelta: Int
+        get() = settings.getInt("app_font_weight_delta", 0).coerceIn(-100, 200)
+        set(value) = settings.putInt("app_font_weight_delta", value.coerceIn(-100, 200))
+
+    var widgetFontId: String
+        get() = settings.getString("widget_font_id", "SYSTEM")
+        set(value) = settings.putString("widget_font_id", value)
+
+    var widgetFontScale: Float
+        get() = settings.getFloat("widget_font_scale", 1.0f).coerceIn(0.8f, 1.3f)
+        set(value) = settings.putFloat("widget_font_scale", value.coerceIn(0.8f, 1.3f))
+
+    var widgetFontWeightDelta: Int
+        get() = settings.getInt("widget_font_weight_delta", 0).coerceIn(-100, 200)
+        set(value) = settings.putInt("widget_font_weight_delta", value.coerceIn(-100, 200))
+
+    var carouselWidgetIndex: Int
+        get() = settings.getInt("carousel_widget_index", 0)
+        set(value) = settings.putInt("carousel_widget_index", value)
+
+    var carouselWidgetDirection: Int
+        get() = settings.getInt("carousel_widget_direction", 1)
+        set(value) = settings.putInt("carousel_widget_direction", value)
+
+    var widgetWavyProgress: Boolean
+        get() = settings.getBoolean("widget_wavy_progress", true)
+        set(value) = settings.putBoolean("widget_wavy_progress", value)
+
+    var widgetLiveProgressBg: Boolean
+        get() = settings.getBoolean("widget_live_progress_bg", true)
+        set(value) = settings.putBoolean("widget_live_progress_bg", value)
+
+    var widgetShowRoom: Boolean
+        get() = settings.getBoolean("widget_show_room", true)
+        set(value) = settings.putBoolean("widget_show_room", value)
+
+    var showScheduleRoom: Boolean
+        get() = settings.getBoolean("show_schedule_room", true)
+        set(value) = settings.putBoolean("show_schedule_room", value)
+
+    var showScheduleReplacement: Boolean
+        get() = settings.getBoolean("show_schedule_replacement", true)
+        set(value) = settings.putBoolean("show_schedule_replacement", value)
+
+    var showCollegeIcons: Boolean
+        get() = settings.getBoolean("show_college_icons", true)
+        set(value) = settings.putBoolean("show_college_icons", value)
+
+    var showScheduleTeacher: Boolean
+        get() = settings.getBoolean("show_schedule_teacher", true)
+        set(value) = settings.putBoolean("show_schedule_teacher", value)
+
+    var widgetHideBalance: Boolean
+        get() = settings.getBoolean("widget_hide_balance", false)
+        set(value) = settings.putBoolean("widget_hide_balance", value)
+
+    var widgetAutoTomorrow: Boolean
+        get() = settings.getBoolean("widget_auto_tomorrow", true)
+        set(value) = settings.putBoolean("widget_auto_tomorrow", value)
+
+    var widgetUseAppTheme: Boolean
+        get() = settings.getBoolean("widget_use_app_theme", true)
+        set(value) = settings.putBoolean("widget_use_app_theme", value)
+
+    var widgetTickIntervalSec: Int
+        get() = settings.getInt("widget_tick_interval_sec", 60)
+        set(value) = settings.putInt("widget_tick_interval_sec", value)
+
+    var widgetAlphaPercent: Int
+        get() = settings.getInt("widget_alpha_percent", 100)
+        set(value) = settings.putInt("widget_alpha_percent", value)
+
     var dockStyle: String
         get() = settings.getString("dock_style", "CONNECTED")
         set(value) = settings.putString("dock_style", value)
@@ -482,6 +582,10 @@ class SessionManager(
         get() = settings.getFloat("card_opacity", 0.75f)
         set(value) = settings.putFloat("card_opacity", value)
 
+    var dockOpacity: Float
+        get() = settings.getFloat("dock_opacity", 1f)
+        set(value) = settings.putFloat("dock_opacity", value)
+
     var dockTabsOrder: String
         get() = settings.getString("dock_tabs_order", "DASHBOARD,SCHEDULE,HOMEWORK,MARKS")
         set(value) = settings.putString("dock_tabs_order", value)
@@ -499,6 +603,10 @@ class SessionManager(
             "MEALS,MOSKVENOK,ATTENDANCE,CLASSMATES,CIRCLES,SOFT_SKILLS,WORKBOOK,PORTFOLIO,GIFTS,RATING,SETTINGS"
         )
         set(value) = settings.putString("drawer_visible_tabs", value)
+
+    var menuStyle: String
+        get() = settings.getString("menu_style", "NEW")
+        set(value) = settings.putString("menu_style", value)
 
     var migratedSoftSkillsDrawerV1: Boolean
         get() = settings.getBoolean("migrated_soft_skills_drawer_v1", false)
@@ -646,6 +754,10 @@ class SessionManager(
         get() = getJson("cached_periods_schedules")
         set(value) = saveJson("cached_periods_schedules", value)
 
+    var cachedSoftSkillsPeriods: SoftSkillsPeriodsCache?
+        get() = getJson("cached_soft_skills_periods")
+        set(value) = saveJson("cached_soft_skills_periods", value)
+
     var cachedCorePeriods: List<CorePeriodItemDTO>?
         get() = getJson("cached_core_periods")
         set(value) = saveJson("cached_core_periods", value)
@@ -736,6 +848,10 @@ class SessionManager(
         get() = settings.getInt("marks_notify_interval_min", 2)
         set(value) = settings.putInt("marks_notify_interval_min", value)
 
+    var dashboardGpaScope: String
+        get() = settings.getString("dashboard_gpa_scope", "PERIOD")
+        set(value) = settings.putString("dashboard_gpa_scope", value)
+
     var marksNotifySeenIds: Set<String>
         get() {
             val ordered = settings.getStringOrNull("marks_notify_seen_ids_ordered")
@@ -745,7 +861,7 @@ class SessionManager(
             return getJson<List<String>>("marks_notify_seen_ids")?.toCollection(LinkedHashSet()) ?: linkedSetOf()
         }
         set(value) {
-            val trimmed = value.filter { it.isNotBlank() }.takeLast(600)
+            val trimmed = value.filter { it.isNotBlank() }.takeLast(3000)
             settings.putString("marks_notify_seen_ids_ordered", trimmed.joinToString("\n"))
         }
 
@@ -767,9 +883,35 @@ class SessionManager(
             else settings.putString("marks_notify_last_birthday_date", value)
         }
 
+    var eventsFeedSeenIds: Set<String>
+        get() {
+            val ordered = settings.getStringOrNull("events_feed_seen_ids_ordered")
+            if (!ordered.isNullOrBlank()) {
+                return ordered.split('\n').filter { it.isNotBlank() }.toCollection(LinkedHashSet())
+            }
+            return linkedSetOf()
+        }
+        set(value) {
+            val trimmed = value.filter { it.isNotBlank() }.takeLast(500)
+            settings.putString("events_feed_seen_ids_ordered", trimmed.joinToString("\n"))
+        }
+
     var customClubs: List<CustomClubItem>
         get() = getJson("custom_clubs_json") ?: emptyList()
         set(value) = saveJson("custom_clubs_json", value)
+
+    var aiEndpointsJson: String?
+        get() = settings.getStringOrNull("ai_endpoints_json")
+        set(value) {
+            if (value.isNullOrBlank()) settings.remove("ai_endpoints_json")
+            else settings.putString("ai_endpoints_json", value)
+        }
+
+    fun getCdzRaw(key: String): String? = settings.getStringOrNull(key)
+
+    fun putCdzRaw(key: String, value: String) {
+        settings.putString(key, value)
+    }
 
     fun logout() {
         listOf(
@@ -779,7 +921,7 @@ class SessionManager(
             "oauth_state", "epgu_user_id", "epgu_session_id", "epgu_access_token",
             "epgu_refresh_token", "epgu_ent_token", "epgu_device_id", "epgu_student_id",
             "epgu_time_marker", "epgu_client_secret", "epgu_role", "epgu_mdm_id",
-            "epgu_is_college"
+            "epgu_is_college", "selected_child_id", "is_parent_account", "cached_children_list"
         ).forEach { settings.remove(it) }
         RegionRegistry.setCollegeRoleId("32")
         clearCache()
@@ -795,8 +937,8 @@ class SessionManager(
             "cached_attendance", "cached_periods_schedules", "cached_core_periods",
             "cached_portfolio_achievements", "cached_portfolio_diagnostics",
             "cached_gov_exams", "cached_ege_oge_exams", "cached_college_student_card",
-            "cached_college_student_card_qr", "cached_events_feed", "cached_college_attestations",
-            "marks_notify_seen_ids",
+            "cached_college_student_card_qr", "cached_events_feed", "events_feed_seen_ids_ordered",
+            "cached_college_attestations", "marks_notify_seen_ids", "marks_notify_seen_ids_ordered",
             "marks_notify_baseline_init", "marks_notify_last_expiring_date",
             "marks_notify_last_birthday_date", "has_server_rounding_limits",
             "server_rounding_limit_3", "server_rounding_limit_4", "server_rounding_limit_5"

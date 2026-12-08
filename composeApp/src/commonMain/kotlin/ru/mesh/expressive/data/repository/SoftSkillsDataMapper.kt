@@ -1,5 +1,9 @@
 package ru.mesh.expressive.data.repository
 
+import kotlinx.datetime.Clock
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -9,6 +13,18 @@ import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.meshJson
 
 internal object SoftSkillsDataMapper {
+
+    /**
+     * В анкете есть отдельный вариант «Затрудняюсь ответить»: сервер отдаёт его
+     * как answer_id=5, answer_weight=0 и текст «Пока оценки нет». Это не оценка
+     * в 0%, а отсутствие оценки, поэтому такие ответы нельзя подмешивать в
+     * средние. Реальные варианты имеют вес 25..100.
+     */
+    fun hasAnswer(item: SoftSkillsResultItemDTO?): Boolean =
+        item != null && (item.answerId > 0L || !item.answer.isNullOrBlank())
+
+    fun isGraded(item: SoftSkillsResultItemDTO?): Boolean =
+        item != null && hasAnswer(item) && item.answerWeight > 0
 
     fun parseAcademicYears(root: JsonElement?): List<SoftSkillsAcademicYear> {
         if (root == null || root is JsonNull) return emptyList()
@@ -23,6 +39,7 @@ internal object SoftSkillsDataMapper {
             meshJson.decodeFromJsonElement<List<AcademicYearItemDTO>>(arrayEl)
         }.getOrNull().orEmpty()
 
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
         return parsed
             .filter { it.id > 0L }
             .map { dto ->
@@ -34,6 +51,11 @@ internal object SoftSkillsDataMapper {
                     isCurrent = dto.currentYear == true,
                     calendarId = dto.calendarId
                 )
+            }
+            .filter { ay ->
+                if (ay.isCurrent) return@filter true
+                val begin = runCatching { LocalDate.parse(ay.beginDate.take(10)) }.getOrNull()
+                begin == null || begin <= today
             }
             .sortedWith(
                 compareByDescending<SoftSkillsAcademicYear> { it.isCurrent }
@@ -140,10 +162,13 @@ internal object SoftSkillsDataMapper {
                             questionNumber = q.questionNumber,
                             questionText = q.question.orEmpty()
                         )
-                        acc.studentRecordId = q.id
-                        acc.studentAnswerId = q.answerId
-                        acc.studentAnswerText = q.answer
-                        acc.studentWeight = q.answerWeight
+                        if (hasAnswer(q)) {
+                            acc.studentRecordId = q.id
+                            acc.studentAnswerId = q.answerId
+                            acc.studentAnswerText = q.answer
+                            // «Затрудняюсь ответить» показываем, но в среднее не берём.
+                            acc.studentWeight = q.answerWeight.takeIf { it > 0 }
+                        }
                     }
             }
 
@@ -165,19 +190,21 @@ internal object SoftSkillsDataMapper {
                                 questionNumber = q.questionNumber,
                                 questionText = q.question.orEmpty()
                             )
-                            acc.teacherEntries.add(
-                                SoftSkillsTeacherAnswerEntry(
-                                    staffId = teacher.staffId,
-                                    organizationId = teacher.organizationId,
-                                    surveyId = teacher.surveyId,
-                                    teacherFio = teacher.teacherFio,
-                                    subjectsLabel = teacher.subjectsLabel,
-                                    answerRecordId = q.id,
-                                    answerId = q.answerId,
-                                    answerText = q.answer.orEmpty(),
-                                    answerWeight = q.answerWeight
+                            if (hasAnswer(q)) {
+                                acc.teacherEntries.add(
+                                    SoftSkillsTeacherAnswerEntry(
+                                        staffId = teacher.staffId,
+                                        organizationId = teacher.organizationId,
+                                        surveyId = teacher.surveyId,
+                                        teacherFio = teacher.teacherFio,
+                                        subjectsLabel = teacher.subjectsLabel,
+                                        answerRecordId = q.id,
+                                        answerId = q.answerId,
+                                        answerText = q.answer.orEmpty(),
+                                        answerWeight = q.answerWeight
+                                    )
                                 )
-                            )
+                            }
                         }
                 }
         }
@@ -209,17 +236,30 @@ internal object SoftSkillsDataMapper {
     }
 
     fun buildDemoState(): SoftSkillsUiState {
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        val academicStartYear = if (today.monthNumber >= 9) today.year else today.year - 1
+        val academicEndYear = academicStartYear + 1
+        val academicYearName = "$academicStartYear-$academicEndYear"
+        val previousYearName = "${academicStartYear - 1}-$academicStartYear"
+        val academicYearId = (academicStartYear - 2012).toLong()
+        val previousYearId = academicYearId - 1
+        val currentCalendarId = academicYearId + 40
+        val previousCalendarId = previousYearId + 40
+        val currentPeriodId = 1382211L
+
         val answerOptions = listOf(
-            SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 0),
-            SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 25),
-            SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 50),
-            SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100)
+            SoftSkillsAnswerOptionDTO(1L, "Мне сложно так делать", 25),
+            SoftSkillsAnswerOptionDTO(2L, "Я стараюсь так делать, но у меня редко получается", 50),
+            SoftSkillsAnswerOptionDTO(3L, "Часто мне это удается", 75),
+            SoftSkillsAnswerOptionDTO(4L, "Я всегда так делаю", 100),
+            SoftSkillsAnswerOptionDTO(5L, "Затрудняюсь ответить", 0)
         )
         fun optText(w: Int): Pair<Long, String> = when (w) {
             100 -> 4L to "Я всегда так делаю"
-            50 -> 3L to "Часто мне это удается"
-            25 -> 2L to "Я стараюсь так делать, но у меня редко получается"
-            else -> 1L to "Мне сложно так делать"
+            75 -> 3L to "Часто мне это удается"
+            50 -> 2L to "Я стараюсь так делать, но у меня редко получается"
+            25 -> 1L to "Мне сложно так делать"
+            else -> 5L to "Затрудняюсь ответить"
         }
 
         val templateGroups = listOf(
@@ -317,10 +357,10 @@ internal object SoftSkillsDataMapper {
         )
 
         val studentSurvey = SoftSkillsStudentSurveyResponseDTO(
-            academicYearId = 13L,
-            academicYearName = "2025-2026",
-            periodId = 1382212L,
-            periodName = "2 полугодие",
+            academicYearId = academicYearId,
+            academicYearName = academicYearName,
+            periodId = currentPeriodId,
+            periodName = "2 четверть",
             organizationId = 79L,
             surveyId = 19L,
             studentResults = studentResults
@@ -338,17 +378,31 @@ internal object SoftSkillsDataMapper {
             organizationId = 79L,
             parallel = 8,
             academicYears = listOf(
-                SoftSkillsAcademicYear(13L, "2025-2026", "2025-09-01", "2026-08-31", true, 100L),
-                SoftSkillsAcademicYear(12L, "2024-2025", "2024-09-01", "2025-08-31", false, 99L)
+                SoftSkillsAcademicYear(
+                    academicYearId,
+                    academicYearName,
+                    "$academicStartYear-09-01",
+                    "$academicEndYear-08-31",
+                    true,
+                    currentCalendarId
+                ),
+                SoftSkillsAcademicYear(
+                    previousYearId,
+                    previousYearName,
+                    "${academicStartYear - 1}-09-01",
+                    "$academicStartYear-08-31",
+                    false,
+                    previousCalendarId
+                )
             ),
-            selectedAcademicYearId = 13L,
-            academicYearName = "2025-2026",
+            selectedAcademicYearId = academicYearId,
+            academicYearName = academicYearName,
             periods = listOf(
-                SoftSkillsPeriod(1381715L, "1 четверть", false, true, false, "2025-09-01", "2025-10-31"),
-                SoftSkillsPeriod(1382211L, "2 четверть", true, true, false, "2025-11-01", "2025-12-31"),
-                SoftSkillsPeriod(1382212L, "3 четверть", true, true, true, "2026-01-10", "2026-03-31")
+                SoftSkillsPeriod(1381715L, "1 четверть", false, true, false, "$academicStartYear-09-01", "$academicStartYear-10-31"),
+                SoftSkillsPeriod(currentPeriodId, "2 четверть", true, true, true, "$academicStartYear-11-01", "$academicStartYear-12-31"),
+                SoftSkillsPeriod(1382212L, "3 четверть", true, true, false, "$academicEndYear-01-10", "$academicEndYear-03-31")
             ),
-            selectedPeriodId = 1382212L,
+            selectedPeriodId = currentPeriodId,
             teachers = teachers,
             selectedStaffId = null,
             studentSurveyId = 19L,

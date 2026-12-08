@@ -128,6 +128,8 @@ data class OrdersHistoryResponse(
 data class OrderItemDTO(
     @SerialName("orderId") val orderId: Long? = null,
     @SerialName("orderType") val orderType: Int? = null,
+    @SerialName("status") val status: Int? = null,
+    @SerialName("onDate") val onDate: String? = null,
     @SerialName("createdAt") val createdAt: String? = null,
     @SerialName("deliveredAt") val deliveredAt: String? = null,
     @SerialName("price") val price: Int? = null,
@@ -144,7 +146,17 @@ data class OrderSubItemDTO(
 @Serializable
 data class ComplexDTO(
     @SerialName("name") val name: String? = null,
-    @SerialName("price") val price: Int? = null
+    @SerialName("price") val price: Int? = null,
+    @SerialName("complexItems") val complexItems: List<ComplexItemDTO>? = null
+)
+
+@Serializable
+data class ComplexItemDTO(
+    @SerialName("id") val id: Long? = null,
+    @SerialName("name") val name: String? = null,
+    @SerialName("price") val price: Int? = null,
+    @SerialName("categoryName") val categoryName: String? = null,
+    @SerialName("amount") val amount: Int? = null
 )
 
 @Serializable
@@ -389,6 +401,28 @@ class MeshFamilyWebApi(private val client: HttpClient) {
             "Authorization" to bearerToken
         ),
         queryParams = listOf("student_id" to studentId.toString())
+    )
+
+    suspend fun getSubjectMarksForSubject(
+        token: String,
+        profileId: Long,
+        subsystem: String = "familyweb",
+        studentId: Long,
+        subjectId: Long,
+        cacheControl: String? = null,
+        bearerToken: String? = null
+    ): ApiResponse<SubjectMarksForSubjectResponseDTO> = executeMeshRequest(
+        client = client,
+        method = HttpMethod.Get,
+        rawUrl = "${base}subject_marks/for_subject",
+        headersMap = mapOf(
+            "Auth-Token" to token,
+            "Profile-Id" to profileId.toString(),
+            "X-Mes-Subsystem" to subsystem,
+            "Cache-Control" to cacheControl,
+            "Authorization" to bearerToken
+        ),
+        queryParams = listOf("student_id" to studentId.toString(), "subject_id" to subjectId.toString())
     )
 
     suspend fun getPeriodsSchedules(
@@ -850,6 +884,28 @@ class MeshFamilyMobileApi(private val client: HttpClient) {
             "Cache-Control" to cacheControl
         ),
         queryParams = listOf("student_id" to studentId.toString())
+    )
+
+    suspend fun getSubjectMarksForSubject(
+        token: String,
+        profileId: Long,
+        subsystem: String = "familymp",
+        clientType: String = "diary-mobile",
+        studentId: Long,
+        subjectId: Long,
+        cacheControl: String? = null
+    ): ApiResponse<SubjectMarksForSubjectResponseDTO> = executeMeshRequest(
+        client = client,
+        method = HttpMethod.Get,
+        rawUrl = "${base}subject_marks/for_subject",
+        headersMap = mapOf(
+            "Authorization" to token,
+            "Profile-Id" to profileId.toString(),
+            "x-mes-subsystem" to subsystem,
+            "client-type" to clientType,
+            "Cache-Control" to cacheControl
+        ),
+        queryParams = listOf("student_id" to studentId.toString(), "subject_id" to subjectId.toString())
     )
 
     suspend fun getPeriodsSchedules(
@@ -1632,7 +1688,10 @@ class MeshMealsApi(private val client: HttpClient) {
         clientType: String = "diary-mobile",
         clientId: String,
         from: String,
-        to: String
+        to: String,
+        limit: Int? = null,
+        orderType: List<Int>? = null,
+        status: List<Int>? = null
     ): ApiResponse<OrdersHistoryResponse> = executeMeshRequest(
         client = client,
         method = HttpMethod.Get,
@@ -1642,7 +1701,14 @@ class MeshMealsApi(private val client: HttpClient) {
             "X-Mes-Subsystem" to subsystem,
             "client-type" to clientType
         ),
-        queryParams = listOf("clientId" to clientId, "from" to from, "to" to to)
+        queryParams = buildList {
+            add("clientId" to clientId)
+            add("from" to from)
+            add("to" to to)
+            limit?.let { add("limit" to it.toString()) }
+            orderType?.forEach { add("orderType" to it.toString()) }
+            status?.forEach { add("status" to it.toString()) }
+        }
     )
 
     suspend fun getComplexMenu(
@@ -2050,7 +2116,8 @@ class MeshSoftSkillsApi(private val client: HttpClient) {
         profileId: Long,
         subsystem: String = "familymp",
         aid: Long? = null,
-        studentPersonId: String
+        studentPersonId: String,
+        softSkillsCompleted: Boolean = false
     ): ApiResponse<SoftSkillsPeriodsResponseDTO> = executeMeshRequest(
         client = client,
         method = HttpMethod.Get,
@@ -2061,7 +2128,10 @@ class MeshSoftSkillsApi(private val client: HttpClient) {
             "X-Mes-Subsystem" to subsystem,
             "aid" to aid?.toString()
         ),
-        queryParams = listOf("student_person_id" to studentPersonId)
+        queryParams = listOf(
+            "student_person_id" to studentPersonId,
+            "soft_skills_completed" to softSkillsCompleted.toString()
+        )
     )
 
     suspend fun getTeacherSubjectsForStudent(

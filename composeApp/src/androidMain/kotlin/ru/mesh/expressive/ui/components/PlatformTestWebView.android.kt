@@ -47,6 +47,7 @@ import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 @Composable
@@ -64,15 +65,23 @@ actual fun PlatformTestWebView(
     isCollege: Boolean,
     apiSchoolUrl: String,
     apiBaseUrl: String,
+    isGosuslugiProvider: Boolean,
+    epguSessionId: String,
+    epguAccessToken: String,
+    epguUserId: String,
+    isDarkTheme: Boolean,
     controller: PlatformTestWebViewController,
     onProgressChanged: (Int) -> Unit,
     onLoadingChanged: (Boolean) -> Unit,
     onErrorChanged: (String?) -> Unit,
+    onAiPromptExtracted: (String) -> Unit,
     modifier: Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val pendingNonceRef = remember { AtomicReference<String?>(null) }
+    val pendingAiSolveRef = remember { AtomicBoolean(false) }
+    val isDarkThemeState = rememberUpdatedState(isDarkTheme)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pendingCdzExport by remember { mutableStateOf<PendingCdzExportData?>(null) }
 
@@ -85,6 +94,17 @@ actual fun PlatformTestWebView(
             val wv = webViewRef
             if (wv != null) {
                 val nonce = UUID.randomUUID().toString()
+                pendingAiSolveRef.set(false)
+                pendingNonceRef.set(nonce)
+                val js = buildCdzExtractionJs(nonce)
+                wv.evaluateJavascript(js) { _ -> }
+            }
+        }
+        controller.onExtractAiTasksForSolve = {
+            val wv = webViewRef
+            if (wv != null) {
+                val nonce = UUID.randomUUID().toString()
+                pendingAiSolveRef.set(true)
                 pendingNonceRef.set(nonce)
                 val js = buildCdzExtractionJs(nonce)
                 wv.evaluateJavascript(js) { _ -> }
@@ -93,15 +113,33 @@ actual fun PlatformTestWebView(
         onDispose {
             controller.onReload = null
             controller.onExtractAiTasks = null
+            controller.onExtractAiTasksForSolve = null
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    LaunchedEffect(isDarkTheme, webViewRef) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        wv.setBackgroundColor(
+            if (isDarkTheme) android.graphics.Color.parseColor("#121318")
+            else android.graphics.Color.WHITE
+        )
+        wv.evaluateJavascript(buildCdzDarkThemeJs(isDarkTheme), null)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(if (isDarkTheme) Color(0xFF121318) else Color.White)
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 WebView(ctx).apply {
                     webViewRef = this
+                    setBackgroundColor(
+                        if (isDarkThemeState.value) android.graphics.Color.parseColor("#121318")
+                        else android.graphics.Color.WHITE
+                    )
                     layoutParams = android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -118,9 +156,13 @@ actual fun PlatformTestWebView(
                         setSupportMultipleWindows(true)
                         javaScriptCanOpenWindowsAutomatically = true
                         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                        userAgentString = settings.userAgentString
-                            .replace("; wv", "")
-                            .replace("wv)", ")")
+                        userAgentString = if (url.contains("gosuslugi.ru") || isGosuslugiProvider) {
+                            "mp_gosuslugi_android_school/5.3.0.486"
+                        } else {
+                            settings.userAgentString
+                                .replace("; wv", "")
+                                .replace("wv)", ")")
+                        }
                     }
 
                     val cookieManager = CookieManager.getInstance()
@@ -134,12 +176,17 @@ actual fun PlatformTestWebView(
                                 val expected = pendingNonceRef.get()
                                 if (nonce.isNullOrBlank() || nonce != expected) return
                                 pendingNonceRef.compareAndSet(expected, null)
+                                val isAiSolve = pendingAiSolveRef.getAndSet(false)
                                 coroutineScope.launch {
                                     handleCdzExtractedPayload(
                                         context = ctx,
                                         rawPayloadJson = payloadJson,
                                         fallbackTitle = title,
                                         fallbackUrl = url,
+                                        aiSolveMode = isAiSolve,
+                                        onAiSolveReady = { promptText ->
+                                            onAiPromptExtracted(promptText)
+                                        },
                                         onShowDestinationSheet = { exportData ->
                                             pendingCdzExport = exportData
                                         }
@@ -151,6 +198,21 @@ actual fun PlatformTestWebView(
                     )
 
                     val cookieOps = mutableListOf<Pair<String, String>>()
+                    val epguSession = epguSessionId.trim()
+                    val epguToken = epguAccessToken.trim()
+                    val epguUser = epguUserId.trim()
+                    if (epguSession.isNotBlank() || epguToken.isNotBlank() || epguUser.isNotBlank()) {
+                        val epguBaseUrl = "https://www.gosuslugi.ru"
+                        if (epguSession.isNotBlank()) {
+                            cookieOps.add(epguBaseUrl to "sp_session=$epguSession; Domain=.gosuslugi.ru; Path=/; Secure")
+                        }
+                        if (epguToken.isNotBlank()) {
+                            cookieOps.add(epguBaseUrl to "acc_t=$epguToken; Domain=.gosuslugi.ru; Path=/; Secure")
+                        }
+                        if (epguUser.isNotBlank()) {
+                            cookieOps.add(epguBaseUrl to "u=$epguUser; Domain=.gosuslugi.ru; Path=/; Secure")
+                        }
+                    }
                     if (authToken.isNotBlank()) {
                         val rolePair = if (isCollege) "2:32" else "2:1"
                         val cookieTargets = listOf(
@@ -217,10 +279,14 @@ actual fun PlatformTestWebView(
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             onLoadingChanged(true)
                             onErrorChanged(null)
+                            view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                            view?.evaluateJavascript(buildCdzDarkThemeJs(isDarkThemeState.value), null)
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             onLoadingChanged(false)
+                            view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
+                            view?.evaluateJavascript(buildCdzDarkThemeJs(isDarkThemeState.value), null)
                         }
 
                         override fun onReceivedHttpError(
@@ -401,6 +467,8 @@ private suspend fun handleCdzExtractedPayload(
     rawPayloadJson: String?,
     fallbackTitle: String,
     fallbackUrl: String,
+    aiSolveMode: Boolean = false,
+    onAiSolveReady: ((String) -> Unit)? = null,
     onShowDestinationSheet: (PendingCdzExportData) -> Unit
 ) {
     if (rawPayloadJson.isNullOrBlank() || rawPayloadJson == "null") {
@@ -445,6 +513,13 @@ private suspend fun handleCdzExtractedPayload(
     )
     val taskCount = tasksArr?.length() ?: 0
     val failedCount = imagePrepResult.failedLinks.size
+
+    if (aiSolveMode && onAiSolveReady != null) {
+        withContext(Dispatchers.Main) {
+            onAiSolveReady(formattedText)
+        }
+        return
+    }
 
     if (preparedImages.isNotEmpty()) {
         withContext(Dispatchers.Main) {
@@ -1824,6 +1899,15 @@ private fun buildCdzExtractionJs(nonce: String): String {
             }
 
             if (tasks.length === 0) {
+                function isUiChromeImage(im) {
+                    if (!im) return true;
+                    if (im.closest && im.closest('header, nav, aside, footer, [role="banner"], [role="navigation"], [class*="avatar"], [class*="Avatar"], [class*="profile"], [class*="Profile"], [class*="header"], [class*="Header"], [class*="menu"], [class*="Menu"], [class*="toolbar"], [class*="Toolbar"], [class*="icon"], [class*="Icon"], [class*="logo"], [class*="Logo"]')) {
+                        return true;
+                    }
+                    var alt = (im.alt || '').toLowerCase();
+                    if (/(аватар|avatar|профил|logo|логотип|иконк)/.test(alt)) return true;
+                    return false;
+                }
                 var selectors = [
                     '[data-testid*="question"]',
                     '[data-testid*="task"]',
@@ -1854,7 +1938,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                         var tags = [];
                         for (var ii = 0; ii < imgs.length; ii++) {
                             var im = imgs[ii];
-                            if (im.naturalWidth >= 32 || im.width >= 32) {
+                            if (!isUiChromeImage(im) && (im.naturalWidth >= 64 && im.naturalHeight >= 48)) {
                                 var tg = registerImage(im.currentSrc || im.src, idx + 1);
                                 if (tg && tags.indexOf(tg) === -1) tags.push(tg);
                             }
@@ -1870,7 +1954,7 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     var allDomImgs = document.querySelectorAll('img');
                     for (var di = 0; di < allDomImgs.length; di++) {
                         var dim = allDomImgs[di];
-                        if ((dim.naturalWidth >= 64 && dim.naturalHeight >= 64) && dim.src) {
+                        if (!isUiChromeImage(dim) && (dim.naturalWidth >= 100 && dim.naturalHeight >= 80) && dim.src) {
                             registerImage(dim.currentSrc || dim.src, 1);
                         }
                     }
@@ -1946,6 +2030,47 @@ private fun buildCdzExtractionJs(nonce: String): String {
                     window.MeshCdzBridge.onTasksExtracted(NONCE, payload);
                 }
             });
+        })();
+    """.trimIndent()
+}
+
+private fun buildCdzDarkThemeJs(enabled: Boolean): String {
+    if (!enabled) {
+        return """
+            (function() {
+                var el = document.getElementById('mesh-expressive-dark-theme');
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+                if (document.documentElement) {
+                    document.documentElement.style.colorScheme = '';
+                }
+            })();
+        """.trimIndent()
+    }
+    return """
+        (function() {
+            var styleId = 'mesh-expressive-dark-theme';
+            var css = [
+                'html {',
+                '  filter: invert(0.92) hue-rotate(180deg) !important;',
+                '  background-color: #eceef2 !important;',
+                '  color-scheme: dark !important;',
+                '}',
+                'img:not([src*=".svg"]):not(.katex img):not(.math img),',
+                'picture, video, canvas, iframe,',
+                '[style*="background-image"]:not(.katex *):not(.mjx-container *) {',
+                '  filter: invert(1) hue-rotate(180deg) !important;',
+                '}'
+            ].join('\n');
+            var el = document.getElementById(styleId);
+            if (!el) {
+                el = document.createElement('style');
+                el.id = styleId;
+                el.type = 'text/css';
+                (document.head || document.documentElement).appendChild(el);
+            }
+            if (el.textContent !== css) {
+                el.textContent = css;
+            }
         })();
     """.trimIndent()
 }

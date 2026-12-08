@@ -11,6 +11,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 private val LightColorScheme = lightColorScheme(
@@ -61,6 +62,8 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLowest = MdSurfaceContainerLowestDark
 )
 
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
 @Composable
 fun MeshExpressiveTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -72,6 +75,9 @@ fun MeshExpressiveTheme(
     translucentCards: Boolean = false,
     cardAlpha: Float = 0.75f,
     hasWallpaper: Boolean = false,
+    appFontId: String = APP_FONT_SYSTEM,
+    appFontScale: Float = 1.0f,
+    appFontWeightDelta: Int = 0,
     content: @Composable () -> Unit
 ) {
     val baseColorScheme = when {
@@ -145,10 +151,19 @@ fun MeshExpressiveTheme(
         )
     }
 
+    val fontFamily = appFontFamily(appFontId, appFontWeightDelta)
+    val typography = remember(fontFamily, appFontScale, appFontWeightDelta) {
+        buildAppTypography(fontFamily, appFontScale, appFontWeightDelta)
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
-    CompositionLocalProvider(LocalRippleConfiguration provides customRippleConfiguration) {
+    CompositionLocalProvider(
+        LocalRippleConfiguration provides customRippleConfiguration,
+        LocalIsDarkTheme provides darkTheme
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = typography,
             content = content
         )
     }

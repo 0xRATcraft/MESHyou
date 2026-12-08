@@ -13,8 +13,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.RestaurantMenu
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -223,6 +226,81 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
             }
         }
 
+        // Заказанные обеды (предзаказы)
+        val preorders = meals.preorders.orEmpty()
+        if (preorders.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Заказанные обеды",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            items(preorders, key = { "${it.id}_${it.date}_${it.title}" }) { preorder ->
+                val dateFmt = if (preorder.date.length >= 10) {
+                    "${preorder.date.substring(8, 10)}.${preorder.date.substring(5, 7)}"
+                } else {
+                    preorder.date
+                }
+                val statusLabel = when (preorder.status) {
+                    1 -> "Собран"
+                    2 -> "Загружен"
+                    3 -> "Выдан"
+                    else -> "Заказан"
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ExpressiveCardShape,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (dateFmt.isNotBlank()) "$dateFmt • ${preorder.title}" else preorder.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = if (preorder.priceRub > 0.0) {
+                                        "$statusLabel • ${preorder.priceRub.toInt()} ₽"
+                                    } else {
+                                        statusLabel
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                        if (preorder.dishes.isNotEmpty()) {
+                            Text(
+                                text = preorder.dishes.joinToString(", "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Кнопка меню питания на сегодня
         item {
             FilledTonalButton(
@@ -375,59 +453,157 @@ fun MealsScreen(viewModel: MeshMainViewModel) {
                         icon = Icons.Rounded.Restaurant
                     )
                 } else {
-                    todayMenu.forEach { menu ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = ExpressiveCardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    var menuFilter by remember { mutableStateOf("ALL") }
+                    var menuQuery by remember { mutableStateOf("") }
+                    val hasBuffet = remember(todayMenu) {
+                        todayMenu.any { it.category.equals("Буфет", ignoreCase = true) }
+                    }
+                    val hasCanteen = remember(todayMenu) {
+                        todayMenu.any { !it.category.equals("Буфет", ignoreCase = true) }
+                    }
+
+                    if (hasBuffet && hasCanteen) {
+                        ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                            items = listOf("ALL", "CANTEEN", "BUFFET"),
+                            selectedItem = menuFilter,
+                            onItemSelected = { menuFilter = it },
+                            label = {
+                                when (it) {
+                                    "CANTEEN" -> "Столовая"
+                                    "BUFFET" -> "Буфет"
+                                    else -> "Всё"
+                                }
+                            },
+                            scrollable = false
+                        )
+                    }
+
+                    val totalDishes = remember(todayMenu) { todayMenu.sumOf { it.dishes.size } }
+                    if (totalDishes > 15) {
+                        OutlinedTextField(
+                            value = menuQuery,
+                            onValueChange = { menuQuery = it },
+                            placeholder = { Text("Поиск по блюдам и напиткам") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    val q = menuQuery.trim()
+                    val filteredMenu = remember(todayMenu, menuFilter, q) {
+                        todayMenu.mapNotNull { item ->
+                            val isBuffet = item.category.equals("Буфет", ignoreCase = true)
+                            val matchesFilter = when (menuFilter) {
+                                "CANTEEN" -> !isBuffet
+                                "BUFFET" -> isBuffet
+                                else -> true
+                            }
+                            if (!matchesFilter) return@mapNotNull null
+                            if (q.isBlank()) {
+                                item
+                            } else {
+                                val titleMatch = item.title.contains(q, ignoreCase = true) ||
+                                    item.category.contains(q, ignoreCase = true)
+                                val matchedDishes = item.dishes.filter { it.contains(q, ignoreCase = true) }
+                                when {
+                                    matchedDishes.isNotEmpty() -> item.copy(dishes = matchedDishes)
+                                    titleMatch -> item
+                                    else -> null
+                                }
+                            }
+                        }
+                    }
+
+                    if (filteredMenu.isEmpty()) {
+                        ru.mesh.expressive.ui.components.ExpressiveEmptyState(
+                            title = "Ничего не найдено",
+                            subtitle = "Попробуйте изменить фильтр или запрос",
+                            icon = Icons.Rounded.Search
+                        )
+                    } else {
+                        filteredMenu.forEach { menu ->
+                            val isLargeList = menu.dishes.size > 8 && q.isBlank()
+                            var expanded by remember(menu.category, menu.title, q) {
+                                mutableStateOf(!isLargeList)
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (menu.dishes.size > 8) {
+                                            Modifier.clickable { expanded = !expanded }
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                shape = ExpressiveCardShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Surface(
-                                        shape = PillShape,
-                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = menu.category,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
-                                    }
-                                    menu.priceRub?.let { price ->
-                                        Text(
-                                            text = "${formatDecimal(price, 0)} ₽",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                if (menu.title.isNotBlank() && !menu.title.equals(menu.category, ignoreCase = true)) {
-                                    Text(
-                                        text = menu.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                if (menu.dishes.isNotEmpty()) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        menu.dishes.forEach { dish ->
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
                                             Text(
-                                                text = "• $dish",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                text = if (menu.dishes.size > 8) "${menu.category} · ${menu.dishes.size}" else menu.category,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
                                             )
                                         }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            menu.priceRub?.let { price ->
+                                                Text(
+                                                    text = "${formatDecimal(price, 0)} ₽",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            if (menu.dishes.size > 8) {
+                                                Icon(
+                                                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                    contentDescription = if (expanded) "Свернуть" else "Развернуть",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (menu.title.isNotBlank() && !menu.title.equals(menu.category, ignoreCase = true)) {
+                                        Text(
+                                            text = menu.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    if (expanded && menu.dishes.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            menu.dishes.forEach { dish ->
+                                                Text(
+                                                    text = "• $dish",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    } else if (!expanded && menu.dishes.isNotEmpty()) {
+                                        Text(
+                                            text = "Нажмите, чтобы показать ${menu.dishes.size} поз.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }

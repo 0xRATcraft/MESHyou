@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -28,8 +29,8 @@ class M3Cookie7Shape(private val points: Int = 8) : Shape {
         val baseR = maxR - amp
 
         val totalSteps = 120
-        val dTheta = (2.0 * Math.PI) / totalSteps
-        val startTheta = -Math.PI / 2.0
+        val dTheta = (2.0 * PI) / totalSteps
+        val startTheta = -PI / 2.0
 
         for (step in 0 until totalSteps) {
             val theta = startTheta + step * dTheta

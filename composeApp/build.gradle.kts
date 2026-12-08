@@ -27,7 +27,11 @@ kotlin {
         }
     }
 
-    jvm("desktop")
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
 
     sourceSets {
         val desktopMain by getting
@@ -85,8 +89,8 @@ android {
         applicationId = "ru.mesh.expressive"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 40
-        versionName = "2.9.4"
+        versionCode = 43
+        versionName = "2.9.7"
     }
     packaging {
         resources {
@@ -130,7 +134,7 @@ compose.desktop {
                 TargetFormat.AppImage
             )
             packageName = "MeshExpressive"
-            packageVersion = "2.9.4"
+            packageVersion = "2.9.7"
             description = "Дневник МЭШ Expressive"
             vendor = "Mesh Expressive"
 

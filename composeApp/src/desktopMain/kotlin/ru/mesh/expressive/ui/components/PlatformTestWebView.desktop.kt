@@ -33,10 +33,16 @@ actual fun PlatformTestWebView(
     isCollege: Boolean,
     apiSchoolUrl: String,
     apiBaseUrl: String,
+    isGosuslugiProvider: Boolean,
+    epguSessionId: String,
+    epguAccessToken: String,
+    epguUserId: String,
+    isDarkTheme: Boolean,
     controller: PlatformTestWebViewController,
     onProgressChanged: (Int) -> Unit,
     onLoadingChanged: (Boolean) -> Unit,
     onErrorChanged: (String?) -> Unit,
+    onAiPromptExtracted: (String) -> Unit,
     modifier: Modifier
 ) {
     val uriHandler = LocalUriHandler.current

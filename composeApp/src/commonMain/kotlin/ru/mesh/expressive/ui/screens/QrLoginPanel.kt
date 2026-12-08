@@ -280,13 +280,13 @@ private class QrLoginClient {
 
     private fun formAction(html: String, formId: String, fallback: String): String {
         val formRegex = Regex(
-            "<form\\b[^>]*\\bid=\"${Regex.escape(formId)}\"[^>]*>",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+            "(?s)<form\\b[^>]*\\bid=\"${Regex.escape(formId)}\"[^>]*>",
+            RegexOption.IGNORE_CASE
         )
         val tag = formRegex.find(html)?.value ?: html
         val action = Regex(
-            "\\baction=\"([^\"]*)\"",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+            "(?s)\\baction=\"([^\"]*)\"",
+            RegexOption.IGNORE_CASE
         ).find(tag)?.groupValues?.getOrNull(1)
         return if (!action.isNullOrBlank()) resolve(QR_LOGIN, htmlUnescape(action)) else fallback
     }
@@ -303,9 +303,9 @@ private class QrLoginClient {
         onToken: (String) -> Unit
     ) {
         try {
-            val page = withContext(Dispatchers.IO) { openAuth() }
+            val page = withContext(Dispatchers.Default) { openAuth() }
             if (page.startsWith(QR_SCHOOL)) {
-                withContext(Dispatchers.IO) { follow(page) }
+                withContext(Dispatchers.Default) { follow(page) }
             } else {
                 val pageUrl = page.ifBlank { "$QR_LOGIN/sps/login/methods/password" }
                 val confirmed = poll(pageUrl, timeoutMs, onLink, onStatus)
@@ -345,7 +345,7 @@ private class QrLoginClient {
         var unexpected = 0
         while (nowMs() < deadline) {
             val started = nowMs()
-            val data = withContext(Dispatchers.IO) { runCatching { pull(pageUrl) }.getOrNull() }
+            val data = withContext(Dispatchers.Default) { runCatching { pull(pageUrl) }.getOrNull() }
             if (data == null) {
                 failures++
                 if (failures >= 15 && lastLink.isBlank()) {
@@ -387,7 +387,7 @@ private class QrLoginClient {
                         if (nowMs() - lastRefresh >= 3_000) {
                             lastRefresh = nowMs()
                             onStatus("Ссылка устарела, запрашиваем новую…")
-                            withContext(Dispatchers.IO) { runCatching { refreshQr(pageUrl) } }
+                            withContext(Dispatchers.Default) { runCatching { refreshQr(pageUrl) } }
                         }
                     }
                 }
@@ -404,7 +404,7 @@ private class QrLoginClient {
         onStatus: (String) -> Unit,
         onEmailCodeRequired: suspend () -> String?
     ) {
-        var response = withContext(Dispatchers.IO) { completeQr(pageUrl) }
+        var response = withContext(Dispatchers.Default) { completeQr(pageUrl) }
         if (response.contentType?.contains("json", ignoreCase = true) == true) {
             throw QrLoginException("Вход не подтверждён. Попробуйте снова")
         }
@@ -412,7 +412,7 @@ private class QrLoginClient {
         for (hop in 0 until 40) {
             if (isRedirect(response)) {
                 val next = resolve(response.url, response.location!!)
-                response = withContext(Dispatchers.IO) { getPage(next, response.url) }
+                response = withContext(Dispatchers.Default) { getPage(next, response.url) }
                 continue
             }
             if (hasToken()) return
@@ -423,7 +423,7 @@ private class QrLoginClient {
                 val code = onEmailCodeRequired()
                 if (code.isNullOrBlank()) throw QrLoginException("Ввод кода отменён")
                 val action = formAction(html, "verifyDiv", "$QR_LOGIN/sps/login/methods/email")
-                response = withContext(Dispatchers.IO) {
+                response = withContext(Dispatchers.Default) {
                     postPage(action, mapOf("email-code" to code.trim()), response.url)
                 }
                 continue
@@ -433,7 +433,7 @@ private class QrLoginClient {
                 trustDone = true
                 onStatus("Авторизуем устройство…")
                 val action = formAction(html, "decision", "$QR_LOGIN/sps/login/ur/askToTrust")
-                response = withContext(Dispatchers.IO) {
+                response = withContext(Dispatchers.Default) {
                     postPage(action, mapOf("action" to "trust"), response.url)
                 }
                 continue
@@ -543,7 +543,7 @@ fun QrLoginPanel(
         restoreHint = "Проверяем сохранённую сессию…"
         try {
             val jar = CookieRefresh.parseJar(raw)
-            val result = withContext(Dispatchers.IO) { CookieRefresh.refresh(jar) }
+            val result = withContext(Dispatchers.Default) { CookieRefresh.refresh(jar) }
             if (result != null) {
                 restoreHint = null
                 onToken(result.token, result.jar)

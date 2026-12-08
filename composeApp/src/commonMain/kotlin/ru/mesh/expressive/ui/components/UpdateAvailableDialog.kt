@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
+import ru.mesh.expressive.data.remote.getOsTypeName
 import ru.mesh.expressive.ui.platform.isDesktopPlatform
 import ru.mesh.expressive.ui.theme.ExpressiveCardShape
 import ru.mesh.expressive.ui.theme.PillShape
@@ -47,7 +48,11 @@ fun UpdateAvailableDialog(
         }
     }
 
-    val targetDownloadUrl = if (isDesktopPlatform()) releaseInfo.desktopDownloadUrl else releaseInfo.apkDownloadUrl
+    val targetDownloadUrl = when {
+        isDesktopPlatform() -> releaseInfo.desktopDownloadUrl
+        getOsTypeName() == "ios" -> releaseInfo.iosDownloadUrl
+        else -> releaseInfo.apkDownloadUrl
+    }
 
     fun startDownloadAndInstall() {
         val downloadUrl = targetDownloadUrl

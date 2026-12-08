@@ -27,6 +27,8 @@ private class DesktopPlatformWallpaperHelper : PlatformWallpaperHelper {
 
     override fun getScreenAspectRatio(): Float = 16f / 10f
 
+    override fun getScreenSizePx(): Pair<Int, Int> = 1920 to 1080
+
     override suspend fun decodePreview(uriOrPath: String, maxDim: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         runCatching {
             val file = File(uriOrPath)
@@ -40,6 +42,13 @@ private class DesktopPlatformWallpaperHelper : PlatformWallpaperHelper {
             }.getOrNull()
         }
     }
+
+    override suspend fun createBlurredWallpaper(
+        wallpaperPath: String,
+        blurRadius: Float,
+        screenW: Int,
+        screenH: Int
+    ): ImageBitmap? = null
 
     override suspend fun cropAndSave(
         uriOrPath: String,

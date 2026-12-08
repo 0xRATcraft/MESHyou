@@ -23,7 +23,8 @@ data class GitHubReleaseInfo(
     val body: String,
     val htmlUrl: String,
     val apkDownloadUrl: String?,
-    val desktopDownloadUrl: String? = null
+    val desktopDownloadUrl: String? = null,
+    val iosDownloadUrl: String? = null
 )
 
 class GitHubUpdateManager(
@@ -51,6 +52,7 @@ class GitHubUpdateManager(
                     ?: "https://github.com/$GITHUB_REPO/releases/latest"
 
                 var apkDownloadUrl: String? = null
+                var iosDownloadUrl: String? = null
                 var winMsiUrl: String? = null
                 var winExeUrl: String? = null
                 var winZipUrl: String? = null
@@ -64,6 +66,7 @@ class GitHubUpdateManager(
                         val lower = assetName.lowercase()
                         when {
                             lower.endsWith(".apk") && apkDownloadUrl == null -> apkDownloadUrl = url
+                            lower.endsWith(".ipa") && iosDownloadUrl == null -> iosDownloadUrl = url
                             lower.endsWith(".msi") && winMsiUrl == null -> winMsiUrl = url
                             lower.endsWith(".exe") && winExeUrl == null -> winExeUrl = url
                             lower.contains("win") && lower.endsWith(".zip") && winZipUrl == null -> winZipUrl = url
@@ -81,7 +84,8 @@ class GitHubUpdateManager(
                         body = body,
                         htmlUrl = htmlUrl,
                         apkDownloadUrl = apkDownloadUrl,
-                        desktopDownloadUrl = desktopDownloadUrl
+                        desktopDownloadUrl = desktopDownloadUrl,
+                        iosDownloadUrl = iosDownloadUrl
                     )
                 }
             }

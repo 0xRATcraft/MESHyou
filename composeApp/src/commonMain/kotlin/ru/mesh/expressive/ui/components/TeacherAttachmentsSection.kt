@@ -1,5 +1,11 @@
 package ru.mesh.expressive.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,12 +41,19 @@ fun TeacherAttachmentsSection(
 
     val downloadedFiles by viewModel.downloadedFileNames.collectAsState()
     val downloadingUrl by viewModel.currentlyDownloadingUrl.collectAsState()
+    var isExpanded by remember(files) { mutableStateOf(false) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "teacher_files_arrow"
+    )
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { isExpanded = !isExpanded }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -70,15 +84,48 @@ fun TeacherAttachmentsSection(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = if (isExpanded) "Свернуть" else "Развернуть",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (isExpanded) "Свернуть" else "Развернуть",
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer { rotationZ = arrowRotation },
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+        Column(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             files.forEachIndexed { idx, fileMat ->
                 val ext = fileMat.title.substringAfterLast('.', "").lowercase()
                 val (icon, tintColor) = getFileVisuals(ext)
-                val isDownloaded = downloadedFiles.contains(fileMat.title) || PlatformFileDownloader.isDownloaded(fileMat.title)
+                val isVideo = fileMat.typeName.contains("Видео", ignoreCase = true) ||
+                    ext in setOf("mp4", "m4v", "mov", "webm") ||
+                    fileMat.url.orEmpty().substringBefore('?').lowercase()
+                        .let { url -> listOf(".mp4", ".m4v", ".mov", ".webm").any(url::endsWith) }
+                val isWebScenario = !isVideo && (
+                    fileMat.typeName.contains("Сценарий", ignoreCase = true) ||
+                        fileMat.typeName.contains("Интерактив", ignoreCase = true) ||
+                        fileMat.url.orEmpty().contains("uchebnik.mos.ru/cms/materials", ignoreCase = true) ||
+                        fileMat.url.orEmpty().endsWith("/view", ignoreCase = true)
+                    )
+                val isDownloaded = !isWebScenario && !isVideo &&
+                    (downloadedFiles.contains(fileMat.title) || PlatformFileDownloader.isDownloaded(fileMat.title))
                 val isCurrentDownloading = downloadingUrl == fileMat.url && !fileMat.url.isNullOrBlank()
                 val segShape = expressiveSheetSegmentShape(idx, files.size)
 
@@ -87,8 +134,25 @@ fun TeacherAttachmentsSection(
                         .fillMaxWidth()
                         .clip(segShape)
                         .clickable {
-                            if (!fileMat.url.isNullOrBlank()) {
-                                viewModel.openAttachment(fileMat.url, fileMat.title)
+                            val url = fileMat.url.orEmpty()
+                            if (url.isNotBlank()) {
+                                if (isWebScenario) {
+                                    viewModel.openTestExecution(
+                                        url = url,
+                                        title = fileMat.title,
+                                        homeworkEntryId = fileMat.homeworkEntryId,
+                                        materialUuid = fileMat.materialUuid,
+                                        typeName = fileMat.typeName,
+                                    )
+                                } else if (isVideo) {
+                                    viewModel.downloadAttachment(
+                                        url = url,
+                                        fileName = videoDownloadName(fileMat.title, url),
+                                        openAfterDownload = false,
+                                    )
+                                } else {
+                                    viewModel.openAttachment(url, fileMat.title)
+                                }
                             }
                         },
                     shape = segShape,
@@ -136,12 +200,62 @@ fun TeacherAttachmentsSection(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        if (isCurrentDownloading) {
+                        if (isWebScenario) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val url = fileMat.url.orEmpty()
+                                    if (url.isNotBlank()) {
+                                        viewModel.openTestExecution(
+                                            url = url,
+                                            title = fileMat.title,
+                                            homeworkEntryId = fileMat.homeworkEntryId,
+                                            materialUuid = fileMat.materialUuid,
+                                            typeName = fileMat.typeName,
+                                        )
+                                    }
+                                },
+                                shape = PillShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Visibility,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Открыть", style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else if (isCurrentDownloading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.5.dp,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                        } else if (isVideo) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val url = fileMat.url.orEmpty()
+                                    if (url.isNotBlank()) {
+                                        viewModel.downloadAttachment(
+                                            url = url,
+                                            fileName = videoDownloadName(fileMat.title, url),
+                                            openAfterDownload = false,
+                                        )
+                                    }
+                                },
+                                shape = PillShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Скачать", style = MaterialTheme.typography.labelSmall)
+                            }
                         } else if (isDownloaded) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 ExpressiveIconButton(
@@ -204,12 +318,31 @@ fun TeacherAttachmentsSection(
                 }
             }
         }
+        }
     }
+}
+
+private fun videoDownloadName(title: String, url: String): String {
+    val lastSegment = url.substringBefore('?').substringAfterLast('/')
+    val extension = lastSegment.substringAfterLast('.', "")
+        .lowercase()
+        .takeIf { it in setOf("mp4", "m4v", "mov", "webm") }
+        ?: title.substringAfterLast('.', "").lowercase()
+            .takeIf { it in setOf("mp4", "m4v", "mov", "webm") }
+        ?: "mp4"
+    val base = title.trim()
+        .removeSuffix(".$extension")
+        .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+        .trim()
+        .take(72)
+        .ifBlank { "video" }
+    return "$base.$extension"
 }
 
 private fun getFileVisuals(extension: String): Pair<ImageVector, Color> {
     return when (extension.lowercase()) {
         "pdf" -> Icons.Rounded.PictureAsPdf to Color(0xFFE53935)
+        "mp4", "m4v", "mov", "webm" -> Icons.Rounded.Videocam to Color(0xFFD81B60)
         "odt", "doc", "docx" -> Icons.Rounded.Description to Color(0xFF1E88E5)
         "xls", "xlsx", "csv" -> Icons.Rounded.TableChart to Color(0xFF43A047)
         "ppt", "pptx" -> Icons.Rounded.Slideshow to Color(0xFFFB8C00)

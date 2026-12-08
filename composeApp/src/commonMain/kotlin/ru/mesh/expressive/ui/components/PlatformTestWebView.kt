@@ -10,6 +10,7 @@ class PlatformTestWebViewController(
 ) {
     internal var onReload: (() -> Unit)? = null
     internal var onExtractAiTasks: (() -> Unit)? = null
+    internal var onExtractAiTasksForSolve: (() -> Unit)? = null
 
     fun reload() {
         onReload?.invoke()
@@ -17,6 +18,10 @@ class PlatformTestWebViewController(
 
     fun extractAiTasks() {
         onExtractAiTasks?.invoke()
+    }
+
+    fun extractAiTasksForSolve() {
+        onExtractAiTasksForSolve?.invoke()
     }
 }
 
@@ -32,9 +37,15 @@ expect fun PlatformTestWebView(
     isCollege: Boolean,
     apiSchoolUrl: String,
     apiBaseUrl: String,
+    isGosuslugiProvider: Boolean = false,
+    epguSessionId: String = "",
+    epguAccessToken: String = "",
+    epguUserId: String = "",
+    isDarkTheme: Boolean = false,
     controller: PlatformTestWebViewController,
     onProgressChanged: (Int) -> Unit,
     onLoadingChanged: (Boolean) -> Unit,
     onErrorChanged: (String?) -> Unit,
+    onAiPromptExtracted: (String) -> Unit = {},
     modifier: Modifier = Modifier
 )

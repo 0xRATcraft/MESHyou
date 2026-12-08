@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun <T> M3ConnectedButtonGroup(
     items: List<T>,
-    selectedItem: T,
+    selectedItem: T?,
     onItemSelected: (T) -> Unit,
     modifier: Modifier = Modifier,
     label: (T) -> String,
@@ -58,11 +58,12 @@ fun <T> M3ConnectedButtonGroup(
     showCheckmark: Boolean = true,
     showIndicatorDot: ((T) -> Boolean)? = null,
     scrollable: Boolean = true,
-    vertical: Boolean = false
+    vertical: Boolean = false,
+    useBackdropBlur: Boolean = !LocalInsideBlurredContainer.current
 ) {
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     val itemContent: @Composable (Int, T) -> Unit = { index, item ->
         val isSelected = item == selectedItem
@@ -123,7 +124,8 @@ fun <T> M3ConnectedButtonGroup(
                     onItemSelected(item)
                 }
             },
-            modifier = if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp),
+            modifier = (if (vertical) Modifier.fillMaxWidth().height(42.dp) else Modifier.height(40.dp))
+                .then(if (!isSelected && useBackdropBlur) Modifier.cardBackdropBlur(shape) else Modifier),
             shape = shape,
             color = containerColor,
             border = null

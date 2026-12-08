@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,16 +46,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -64,6 +71,93 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+data class BlurredWallpaperState(
+    val bitmap: ImageBitmap? = null,
+    val dimColor: Color = Color.Transparent,
+    val screenWidthPx: Int = 1,
+    val screenHeightPx: Int = 1
+)
+
+val LocalBlurredWallpaper = compositionLocalOf { BlurredWallpaperState() }
+
+val LocalInsideBlurredContainer = compositionLocalOf { false }
+
+@Composable
+fun rememberBlurredWallpaperState(
+    wallpaperPath: String?,
+    dimAlpha: Float,
+    blurRadius: Float,
+    isDarkTheme: Boolean,
+    targetWidthPx: Int = 0,
+    targetHeightPx: Int = 0
+): BlurredWallpaperState {
+    val helper = rememberPlatformWallpaperHelper()
+    val (defaultW, defaultH) = helper.getScreenSizePx()
+    val screenW = (if (targetWidthPx > 0) targetWidthPx else defaultW).coerceAtLeast(1)
+    val screenH = (if (targetHeightPx > 0) targetHeightPx else defaultH).coerceAtLeast(1)
+
+    val scrimColor = if (isDarkTheme) {
+        Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))
+    } else {
+        Color.White.copy(alpha = (dimAlpha * 0.85f).coerceIn(0f, 1f))
+    }
+
+    var blurredBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(wallpaperPath, blurRadius, screenW, screenH) {
+        if (wallpaperPath.isNullOrBlank() || blurRadius <= 0.5f || !helper.fileExists(wallpaperPath)) {
+            blurredBitmap = null
+            return@LaunchedEffect
+        }
+        blurredBitmap = helper.createBlurredWallpaper(
+            wallpaperPath = wallpaperPath,
+            blurRadius = blurRadius,
+            screenW = screenW,
+            screenH = screenH
+        )
+    }
+
+    return remember(blurredBitmap, scrimColor, screenW, screenH) {
+        BlurredWallpaperState(
+            bitmap = blurredBitmap,
+            dimColor = scrimColor,
+            screenWidthPx = screenW,
+            screenHeightPx = screenH
+        )
+    }
+}
+
+fun Modifier.cardBackdropBlur(
+    shape: Shape,
+    extraOffsetY: () -> Float = { 0f }
+): Modifier = composed {
+    val state = LocalBlurredWallpaper.current
+    val bmp = state.bitmap ?: return@composed this
+    var posX by remember { mutableFloatStateOf(0f) }
+    var posY by remember { mutableFloatStateOf(0f) }
+    this
+        .onGloballyPositioned { coords ->
+            val p = coords.positionInRoot()
+            posX = p.x
+            posY = p.y
+        }
+        .clip(shape)
+        .drawBehind {
+            drawImage(
+                image = bmp,
+                dstOffset = IntOffset(
+                    x = (-posX).roundToInt(),
+                    y = (-(posY + extraOffsetY())).roundToInt()
+                ),
+                dstSize = IntSize(state.screenWidthPx, state.screenHeightPx)
+            )
+            if (state.dimColor.alpha > 0f) {
+                drawRect(state.dimColor)
+            }
+        }
+}
 
 @Composable
 fun WallpaperBackground(
@@ -78,13 +172,7 @@ fun WallpaperBackground(
     if (!helper.fileExists(wallpaperPath)) return
 
     val platformContext = LocalPlatformContext.current
-    val imageModifier = if (blurRadius > 0f) {
-        Modifier
-            .fillMaxSize()
-            .blur(blurRadius.dp)
-    } else {
-        Modifier.fillMaxSize()
-    }
+    val imageModifier = Modifier.fillMaxSize()
 
     val scrimColor = if (isDarkTheme) {
         Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 1f))

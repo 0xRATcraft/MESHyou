@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import platform.CoreCrypto.CC_SHA256
 import platform.CoreCrypto.CC_SHA256_DIGEST_LENGTH
+import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
@@ -32,6 +33,12 @@ import kotlin.random.Random
 actual fun createPlatformHttpClient(followRedirects: Boolean): HttpClient {
     return HttpClient(Darwin) {
         this.followRedirects = followRedirects
+        engine {
+            configureRequest {
+                setTimeoutInterval(30.0)
+                setAllowsCellularAccess(true)
+            }
+        }
     }
 }
 
@@ -43,7 +50,10 @@ actual fun getOsTypeName(): String = "ios"
 
 actual fun getOsVersionName(): String = UIDevice.currentDevice.systemVersion.ifBlank { "17.0" }
 
-actual fun getCurrentAppVersion(): String = "2.9.2"
+actual fun getCurrentAppVersion(): String {
+    val version = NSBundle.mainBundle.infoDictionary?.get("CFBundleShortVersionString") as? String
+    return version?.takeIf { it.isNotBlank() } ?: "2.9.4"
+}
 
 actual fun sha256(bytes: ByteArray): ByteArray {
     val digest = UByteArray(CC_SHA256_DIGEST_LENGTH)

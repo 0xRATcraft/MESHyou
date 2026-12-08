@@ -66,11 +66,13 @@ import kotlinx.datetime.toLocalDateTime
 import ru.mesh.expressive.ui.components.PlatformBackHandler
 import ru.mesh.expressive.ui.platform.formatDecimal
 import ru.mesh.expressive.ui.theme.*
+import ru.mesh.expressive.util.ProfileNameFormatter
 import ru.mesh.expressive.ui.viewmodel.DashboardDay
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     viewModel: MeshMainViewModel,
@@ -86,6 +88,9 @@ fun DashboardScreen(
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val activeGpa by viewModel.activeGpa.collectAsState()
+    val dashboardGpaScope by viewModel.dashboardGpaScope.collectAsState()
+    val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
+    var showGpaScopeSheet by remember { mutableStateOf(false) }
     val epguSyncError by viewModel.epguSyncError.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
@@ -101,12 +106,24 @@ fun DashboardScreen(
     val tomorrowIso = remember(todayDate) { todayDate.plus(1, DateTimeUnit.DAY).toString() }
 
     val filteredToday = remember(scheduleToday, hideExtraActivities, customClubs, todayIso, isCollegeMode) {
-        val base = if (hideExtraActivities) scheduleToday.filterNot { it.isExtraActivity } else scheduleToday
+        val base = if (hideExtraActivities) {
+            scheduleToday
+                .filterNot { it.isExtraActivity }
+                .mapIndexed { index, lesson -> lesson.copy(lessonNumber = index + 1) }
+        } else {
+            scheduleToday
+        }
         val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, todayIso, customClubs)
     }
     val filteredTomorrow = remember(scheduleTomorrow, hideExtraActivities, customClubs, tomorrowIso, isCollegeMode) {
-        val base = if (hideExtraActivities) scheduleTomorrow.filterNot { it.isExtraActivity } else scheduleTomorrow
+        val base = if (hideExtraActivities) {
+            scheduleTomorrow
+                .filterNot { it.isExtraActivity }
+                .mapIndexed { index, lesson -> lesson.copy(lessonNumber = index + 1) }
+        } else {
+            scheduleTomorrow
+        }
         val withPairs = if (isCollegeMode) ru.mesh.expressive.util.CollegeScheduleUtils.mergeConsecutiveCollegePairs(base) else base
         ru.mesh.expressive.util.CollegeScheduleUtils.mergeScheduleWithCustomClubs(withPairs, tomorrowIso, customClubs)
     }
@@ -121,6 +138,8 @@ fun DashboardScreen(
         isCompactSchedule = isCompactSchedule,
         isRefreshing = isRefreshing,
         activeGpa = activeGpa,
+        dashboardGpaScope = dashboardGpaScope,
+        studyPeriodMode = studyPeriodMode,
         epguSyncError = epguSyncError,
         isCollegeRegion = isCollegeRegion,
         isLoggedIn = viewModel.isLoggedIn,
@@ -140,6 +159,7 @@ fun DashboardScreen(
         onAddBlock = { viewModel.addDashboardBlock(it) },
         onResetBlocks = { viewModel.resetDashboardBlocks() },
         onExitEditMode = { viewModel.exitDashboardEditMode() },
+        onGpaLongClick = { if (!isEditMode) showGpaScopeSheet = true },
         vacationsCard = { editMode ->
             ru.mesh.expressive.ui.components.VacationsCard(
                 viewModel = viewModel,
@@ -147,6 +167,108 @@ fun DashboardScreen(
             )
         }
     )
+
+    if (showGpaScopeSheet) {
+        val gpaSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val gpaSheetScope = rememberCoroutineScope()
+        val options = listOf(
+            Triple("YEAR", "Год", "Средний балл за весь учебный год"),
+            Triple("MONTH", "Месяц", "Средний балл за последние 30 дней"),
+            Triple("QUARTERS", "Четверть", "Текущая четверть"),
+            Triple("TRIMESTERS", "Триместр", "Текущий триместр")
+        )
+        ModalBottomSheet(
+            onDismissRequest = { showGpaScopeSheet = false },
+            sheetState = gpaSheetState,
+            shape = ExpressiveBottomSheetShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            dragHandle = {
+                BottomSheetDefaults.DragHandle(
+                    width = 32.dp,
+                    height = 4.dp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Период среднего балла",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                )
+                options.forEachIndexed { idx, (key, title, subtitle) ->
+                    val isSelected = when (key) {
+                        "YEAR" -> dashboardGpaScope == "YEAR"
+                        "MONTH" -> dashboardGpaScope == "MONTH"
+                        "QUARTERS" -> dashboardGpaScope == "PERIOD" && studyPeriodMode == "QUARTERS"
+                        "TRIMESTERS" -> dashboardGpaScope == "PERIOD" && studyPeriodMode == "TRIMESTERS"
+                        else -> false
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = ru.mesh.expressive.ui.theme.expressiveSheetSegmentShape(idx, options.size),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    when (key) {
+                                        "YEAR" -> viewModel.setDashboardGpaScope("YEAR")
+                                        "MONTH" -> viewModel.setDashboardGpaScope("MONTH")
+                                        "QUARTERS" -> {
+                                            viewModel.setStudyPeriodMode("QUARTERS")
+                                            viewModel.setDashboardGpaScope("PERIOD")
+                                        }
+                                        "TRIMESTERS" -> {
+                                            viewModel.setStudyPeriodMode("TRIMESTERS")
+                                            viewModel.setDashboardGpaScope("PERIOD")
+                                        }
+                                    }
+                                    gpaSheetScope.launch {
+                                        gpaSheetState.hide()
+                                    }.invokeOnCompletion {
+                                        if (!gpaSheetState.isVisible) showGpaScopeSheet = false
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -161,6 +283,8 @@ fun DashboardContent(
     isCompactSchedule: Boolean,
     isRefreshing: Boolean,
     activeGpa: Double,
+    dashboardGpaScope: String = "PERIOD",
+    studyPeriodMode: String = "AUTO",
     epguSyncError: String? = null,
     isCollegeRegion: Boolean = false,
     isLoggedIn: Boolean,
@@ -175,6 +299,7 @@ fun DashboardContent(
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit,
     onOpenMarkDetails: (MarkItem) -> Unit = {},
+    onGpaLongClick: () -> Unit = {},
     onMoveBlock: (Int, Int) -> Unit = { _, _ -> },
     onRemoveBlock: (DashboardBlockType) -> Unit = {},
     onAddBlock: (DashboardBlockType) -> Unit = {},
@@ -460,8 +585,8 @@ fun DashboardContent(
                     }
                     val pairedCompactHeight: Dp? = when {
                         spanCount != 1 -> null
-                        block == DashboardBlockType.GPA_CARD || block == DashboardBlockType.MEALS_CARD -> 140.dp
-                        partnerBlock == DashboardBlockType.GPA_CARD || partnerBlock == DashboardBlockType.MEALS_CARD -> 140.dp
+                        block == DashboardBlockType.GPA_CARD || block == DashboardBlockType.MEALS_CARD -> 114.dp
+                        partnerBlock == DashboardBlockType.GPA_CARD || partnerBlock == DashboardBlockType.MEALS_CARD -> 114.dp
                         else -> 86.dp
                     }
 
@@ -570,6 +695,8 @@ fun DashboardContent(
                             dashboardDay = dashboardDay,
                             isCompactSchedule = isCompactSchedule,
                             activeGpa = activeGpa,
+                            dashboardGpaScope = dashboardGpaScope,
+                            studyPeriodMode = studyPeriodMode,
                             recentMarks = recentMarks,
                             sectionTitle = sectionTitle,
                             dayTitle = dayTitle,
@@ -586,6 +713,7 @@ fun DashboardContent(
                             onOpenHomeworkDetails = onOpenHomeworkDetails,
                             onToggleHomework = onToggleHomework,
                             onOpenMarkDetails = onOpenMarkDetails,
+                            onGpaLongClick = onGpaLongClick,
                             vacationsCard = vacationsCard
                         )
                     }
@@ -626,6 +754,8 @@ fun DashboardContent(
                     dashboardDay = dashboardDay,
                     isCompactSchedule = isCompactSchedule,
                     activeGpa = activeGpa,
+                    dashboardGpaScope = dashboardGpaScope,
+                    studyPeriodMode = studyPeriodMode,
                     recentMarks = recentMarks,
                     sectionTitle = sectionTitle,
                     dayTitle = dayTitle,
@@ -696,6 +826,8 @@ private fun DashboardBlockItemContent(
     dashboardDay: DashboardDay,
     isCompactSchedule: Boolean,
     activeGpa: Double,
+    dashboardGpaScope: String = "PERIOD",
+    studyPeriodMode: String = "AUTO",
     recentMarks: List<MarkItem>,
     sectionTitle: String,
     dayTitle: String,
@@ -712,6 +844,7 @@ private fun DashboardBlockItemContent(
     onOpenHomeworkDetails: (HomeworkItem) -> Unit,
     onToggleHomework: (String) -> Unit,
     onOpenMarkDetails: (MarkItem) -> Unit,
+    onGpaLongClick: () -> Unit = {},
     vacationsCard: @Composable (Boolean) -> Unit
 ) {
     when (block) {
@@ -729,7 +862,7 @@ private fun DashboardBlockItemContent(
                         .padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(64.dp)
@@ -737,22 +870,40 @@ private fun DashboardBlockItemContent(
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = initials,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 22.sp
-                        )
+                        when {
+                            display.initials.isNotBlank() -> Text(
+                                text = display.initials,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 22.sp
+                            )
+                            display.isError -> Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = display.name,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            else -> CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
+                        val firstName = ProfileNameFormatter.cleanPart(profile.firstName)
                         Text(
-                            text = if (profile.firstName.isNotBlank()) "Привет, ${profile.firstName}!" else "Дневник МЭШ",
+                            text = when {
+                                firstName.isNotBlank() -> "Привет, $firstName!"
+                                display.isError || display.isLoading -> display.name
+                                else -> "Дневник МЭШ"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         if (profile.className.isNotBlank() || profile.schoolName.isNotBlank()) {
@@ -798,13 +949,13 @@ private fun DashboardBlockItemContent(
             val heightModifier = if (pairedCompactHeight != null) {
                 Modifier.height(pairedCompactHeight)
             } else {
-                Modifier.defaultMinSize(minHeight = 120.dp)
+                Modifier.defaultMinSize(minHeight = 104.dp)
             }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MARKS) },
+                    .expressiveBounceClick(onLongClick = onGpaLongClick) { if (!isEditMode) onNavigate(MainTab.MARKS) },
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -813,50 +964,48 @@ private fun DashboardBlockItemContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = if (isEditMode) 28.dp else 0.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Ср. балл",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.TrendingUp,
-                                contentDescription = null,
-                                tint = ScoreGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (activeGpa > 0.0) formatDecimal(activeGpa, 2) else "—",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(end = if (isEditMode) 28.dp else 0.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (activeGpa > 0.0) "Текущий период" else "Оценок пока нет",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Ср. балл",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Icon(
+                            imageVector = Icons.Rounded.TrendingUp,
+                            contentDescription = null,
+                            tint = ScoreGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (activeGpa > 0.0) formatDecimal(activeGpa, 2) else "—",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (activeGpa > 0.0) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            activeGpa <= 0.0 -> "Оценок пока нет"
+                            dashboardGpaScope == "YEAR" -> "За год"
+                            dashboardGpaScope == "MONTH" -> "За месяц"
+                            studyPeriodMode == "QUARTERS" -> "Четверть"
+                            studyPeriodMode == "TRIMESTERS" -> "Триместр"
+                            else -> "Текущий период"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -865,13 +1014,15 @@ private fun DashboardBlockItemContent(
             val heightModifier = if (pairedCompactHeight != null) {
                 Modifier.height(pairedCompactHeight)
             } else {
-                Modifier.defaultMinSize(minHeight = 120.dp)
+                Modifier.defaultMinSize(minHeight = 104.dp)
             }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(heightModifier)
-                    .expressiveBounceClick { if (!isEditMode) onNavigate(MainTab.MEALS) },
+                    .expressiveBounceClick(
+                        onLongClick = { if (!isEditMode) onNavigate(MainTab.MOSKVENOK) }
+                    ) { if (!isEditMode) onNavigate(MainTab.MEALS) },
                 shape = ExpressiveCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -880,50 +1031,41 @@ private fun DashboardBlockItemContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = if (isEditMode) 28.dp else 0.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Москвёнок",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.Restaurant,
-                                contentDescription = null,
-                                tint = MoskvionokBlue,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "${formatDecimal(meals.clientBalanceRub, 2)} ₽",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(22.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(end = if (isEditMode) 28.dp else 0.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Москвёнок",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Icon(
+                            imageVector = Icons.Rounded.Restaurant,
+                            contentDescription = null,
+                            tint = MoskvionokBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${formatDecimal(meals.clientBalanceRub, 2)} ₽",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (meals.hotMealSubscribed) "Горячее питание" else "Баланс счёта",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -1316,7 +1458,7 @@ fun LessonCard(
     isCompact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
     var isOngoing by remember(lesson.id, lesson.date, lesson.startTime, lesson.endTime, lesson.isOngoing, lesson.isCanceled) {
         mutableStateOf(isLessonCurrentlyOngoing(lesson))
     }

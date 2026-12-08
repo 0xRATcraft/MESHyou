@@ -17,13 +17,24 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
+import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlin.concurrent.Volatile
 import ru.mesh.expressive.data.local.CookieRefresh
 import ru.mesh.expressive.data.local.SessionManager
 import ru.mesh.expressive.data.model.*
 import ru.mesh.expressive.data.remote.AttestationResponseDTO
+import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.OAuthRedirectBus
@@ -31,6 +42,9 @@ import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
 import ru.mesh.expressive.data.repository.AutoCompleteResult
+import ru.mesh.expressive.data.repository.CdzResultException
+import ru.mesh.expressive.data.repository.CdzResultRepository
+import ru.mesh.expressive.data.repository.CdzSolveClient
 import ru.mesh.expressive.data.repository.MeshRepository
 import ru.mesh.expressive.data.repository.MoskvenokException
 import ru.mesh.expressive.data.repository.MoskvenokRepository
@@ -48,6 +62,12 @@ import ru.mesh.expressive.ui.platform.showPlatformToast
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
+
+data class CdzSolveLaunch(
+    val url: String,
+    val title: String,
+    val nonce: Long,
+)
 
 enum class DashboardDay {
     TODAY, TOMORROW
@@ -144,8 +164,32 @@ class MeshMainViewModel(
     private val _moskvenokState = MutableStateFlow(MoskvenokUiState())
     val moskvenokState: StateFlow<MoskvenokUiState> = _moskvenokState.asStateFlow()
 
+    private val cdzResultRepository: CdzResultRepository by lazy {
+        CdzResultRepository(sessionManager)
+    }
+
+    private val _cdzResultState = MutableStateFlow(CdzResultUiState())
+    val cdzResultState: StateFlow<CdzResultUiState> = _cdzResultState.asStateFlow()
+
+    private val _activeCdzSolve = MutableStateFlow<CdzSolveLaunch?>(null)
+    val activeCdzSolve: StateFlow<CdzSolveLaunch?> = _activeCdzSolve.asStateFlow()
+    private var cdzSolveNonce = 0L
+
     private val _cookieSessionLogin = MutableStateFlow(sessionManager.resolveCookieSessionLogin())
     val cookieSessionLogin: StateFlow<Boolean> = _cookieSessionLogin.asStateFlow()
+
+    private val _pendingAuthQrLogin = MutableStateFlow(false)
+    val pendingAuthQrLogin: StateFlow<Boolean> = _pendingAuthQrLogin.asStateFlow()
+
+    fun openQrAuth() {
+        if (!RegionRegistry.currentRegion.supportsQrLogin) return
+        _pendingAuthQrLogin.value = true
+        selectTab(MainTab.AUTH)
+    }
+
+    fun consumePendingAuthQrLogin() {
+        _pendingAuthQrLogin.value = false
+    }
 
     private fun setCookieSessionLogin(value: Boolean) {
         sessionManager.cookieSessionLogin = value
@@ -189,8 +233,20 @@ class MeshMainViewModel(
     val eventsFeed: StateFlow<List<FeedEventItem>> = repository.eventsFeed
     val isEventsFeedLoading: StateFlow<Boolean> = repository.isEventsFeedLoading
 
+    private val _hasUnreadEvents = MutableStateFlow(false)
+    val hasUnreadEvents: StateFlow<Boolean> = _hasUnreadEvents.asStateFlow()
+
     private val _accentPresetId = MutableStateFlow(sessionManager.accentPresetId)
     val accentPresetId: StateFlow<String> = _accentPresetId.asStateFlow()
+
+    private val _appFontId = MutableStateFlow(sessionManager.appFontId)
+    val appFontId: StateFlow<String> = _appFontId.asStateFlow()
+
+    private val _appFontScale = MutableStateFlow(sessionManager.appFontScale)
+    val appFontScale: StateFlow<Float> = _appFontScale.asStateFlow()
+
+    private val _appFontWeightDelta = MutableStateFlow(sessionManager.appFontWeightDelta)
+    val appFontWeightDelta: StateFlow<Int> = _appFontWeightDelta.asStateFlow()
 
     private val _customAccentArgb = MutableStateFlow(sessionManager.customAccentArgb)
     val customAccentArgb: StateFlow<Int> = _customAccentArgb.asStateFlow()
@@ -212,6 +268,9 @@ class MeshMainViewModel(
 
     private val _cardOpacity = MutableStateFlow(sessionManager.cardOpacity)
     val cardOpacity: StateFlow<Float> = _cardOpacity.asStateFlow()
+
+    private val _dockOpacity = MutableStateFlow(sessionManager.dockOpacity)
+    val dockOpacity: StateFlow<Float> = _dockOpacity.asStateFlow()
 
     val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
         .map { it.isCollege }
@@ -236,6 +295,9 @@ class MeshMainViewModel(
 
     private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
     val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
+
+    private val _menuStyle = MutableStateFlow(sessionManager.menuStyle)
+    val menuStyle: StateFlow<String> = _menuStyle.asStateFlow()
 
     private val _rawDashboardBlocks = MutableStateFlow(parseDashboardBlocks(sessionManager.dashboardBlocksOrder))
     val dashboardBlocks: StateFlow<List<DashboardBlockType>> = combine(_rawDashboardBlocks, isCollegeRegion) { custom, isCollege ->
@@ -291,6 +353,24 @@ class MeshMainViewModel(
 
     private val _studyPeriodMode = MutableStateFlow(sessionManager.studyPeriodMode)
     val studyPeriodMode: StateFlow<String> = _studyPeriodMode.asStateFlow()
+
+    private val _dashboardGpaScope = MutableStateFlow(sessionManager.dashboardGpaScope)
+    val dashboardGpaScope: StateFlow<String> = _dashboardGpaScope.asStateFlow()
+
+    private val _showScheduleRoom = MutableStateFlow(sessionManager.showScheduleRoom)
+    val showScheduleRoom: StateFlow<Boolean> = _showScheduleRoom.asStateFlow()
+
+    private val _showScheduleReplacement = MutableStateFlow(sessionManager.showScheduleReplacement)
+    val showScheduleReplacement: StateFlow<Boolean> = _showScheduleReplacement.asStateFlow()
+
+    private val _showCollegeIcons = MutableStateFlow(sessionManager.showCollegeIcons)
+    val showCollegeIcons: StateFlow<Boolean> = _showCollegeIcons.asStateFlow()
+
+    private val _showScheduleTeacher = MutableStateFlow(sessionManager.showScheduleTeacher)
+    val showScheduleTeacher: StateFlow<Boolean> = _showScheduleTeacher.asStateFlow()
+
+    private val _widgetShowRoom = MutableStateFlow(sessionManager.widgetShowRoom)
+    val widgetShowRoom: StateFlow<Boolean> = _widgetShowRoom.asStateFlow()
 
     private val _isSnowEnabled = MutableStateFlow(sessionManager.isSnowEnabled)
     val isSnowEnabled: StateFlow<Boolean> = _isSnowEnabled.asStateFlow()
@@ -418,6 +498,8 @@ class MeshMainViewModel(
     val semesterAcademicRanks: StateFlow<List<AcademicClassRankItem>> = _semesterAcademicRanks.asStateFlow()
 
     val studentProfile: StateFlow<StudentProfile> = repository.studentProfile
+    val childrenList: StateFlow<List<ChildProfileSummary>> = repository.childrenList
+    val isParentAccount: StateFlow<Boolean> = repository.isParentAccount
     val weekSchedule: StateFlow<Map<String, List<LessonScheduleItem>>> = repository.weekSchedule
     val scheduleToday: StateFlow<List<LessonScheduleItem>> = repository.scheduleToday
     val scheduleTomorrow: StateFlow<List<LessonScheduleItem>> = repository.scheduleTomorrow
@@ -498,16 +580,81 @@ class MeshMainViewModel(
 
     val activeGpa: StateFlow<Double> = combine(
         subjectSummaries,
-        studentProfile
-    ) { subjects, profile ->
-        val avgs = subjects.map { it.averageMark }.filter { it > 0.0 }
-        if (avgs.isNotEmpty()) {
-            avgs.average()
-        } else if (profile.gpa > 0.0) {
-            profile.gpa
-        } else {
-            0.0
+        _studyPeriodMode,
+        _showWeightedGpa,
+        periodsSchedules,
+        corePeriods,
+        _dashboardGpaScope
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val subjects = values[0] as List<SubjectSummary>
+        val periodMode = values[1] as String
+        val weighted = values[2] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val schedules = values[3] as List<PeriodScheduleItemDTO>
+        @Suppress("UNCHECKED_CAST")
+        val core = values[4] as List<CorePeriodItemDTO>
+        val gpaScope = values[5] as String
+
+        if (gpaScope == "MONTH" && subjects.isNotEmpty()) {
+            val monthAgoStr = Clock.System.now()
+                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .date
+                .minus(30, DateTimeUnit.DAY)
+                .toString()
+            val monthAvgs = subjects.mapNotNull { subj ->
+                val valid = subj.marks.filter { m ->
+                    val d = m.date.take(10)
+                    d.length == 10 && d >= monthAgoStr && m.effectiveValue in 1..5
+                }
+                if (valid.isEmpty()) return@mapNotNull null
+                if (weighted) {
+                    val sumW = valid.sumOf { it.weight.coerceAtLeast(1.0) }
+                    if (sumW > 0.0) valid.sumOf { it.effectiveValue * it.weight.coerceAtLeast(1.0) } / sumW else null
+                } else {
+                    valid.map { it.effectiveValue.toDouble() }.average()
+                }
+            }.filter { it > 0.0 }
+            if (monthAvgs.isNotEmpty()) {
+                return@combine monthAvgs.average()
+            }
         }
+
+        if (gpaScope != "YEAR" && subjects.isNotEmpty()) {
+            val periods = ru.mesh.expressive.util.DateUtils.resolveStudyPeriods(
+                periodsSchedules = schedules,
+                subjectSummaries = subjects,
+                periodMode = periodMode,
+                className = studentProfile.value.className,
+                corePeriods = core
+            )
+            val today = Clock.System.now()
+                .toLocalDateTime(TimeZone.currentSystemDefault())
+                .date
+                .toString()
+            val current = periods.firstOrNull { it.isCurrent }
+            val latestCompleted = periods.filter { it.endDate.isNotBlank() && it.endDate < today }.maxByOrNull { it.endDate }
+            val targetPeriod = current ?: latestCompleted ?: periods.lastOrNull()
+            if (targetPeriod != null) {
+                val periodAvgs = subjects.mapNotNull { subj ->
+                    val scoped = ru.mesh.expressive.util.DateUtils.scopeSubjectToPeriod(
+                        subj = subj,
+                        period = targetPeriod,
+                        showWeighted = weighted,
+                        latestCompletedPeriod = latestCompleted,
+                        today = today
+                    )
+                    val avg = scoped.getEffectiveAverage(weighted)
+                    if (avg > 0.0) avg else null
+                }
+                if (periodAvgs.isNotEmpty()) {
+                    return@combine periodAvgs.average()
+                }
+            }
+        }
+
+        val avgs = subjects.map { it.getEffectiveAverage(weighted) }.filter { it > 0.0 }
+        if (avgs.isNotEmpty()) avgs.average() else studentProfile.value.gpa
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -551,6 +698,9 @@ class MeshMainViewModel(
                 } else {
                     _semesterAcademicRanks.value = list
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isSubjectRankLoading.value = false
             }
@@ -573,6 +723,9 @@ class MeshMainViewModel(
                 val targetDate = if (_ratingPeriodMode.value == RatingPeriodMode.SEMESTER) resolveSemesterTargetDate() else null
                 val list = repository.fetchSubjectClassRank(subjectId, subjName, targetDate)
                 _subjectAcademicRanks.value = list
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isSubjectRankLoading.value = false
             }
@@ -591,6 +744,9 @@ class MeshMainViewModel(
             try {
                 val items = repository.fetchMyPersonalRewards()
                 _customFeedItems.value = items
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isFeedLoading.value = false
             }
@@ -606,6 +762,9 @@ class MeshMainViewModel(
                 val combined = (received + sent).distinctBy { it.profileRewardId.takeIf { id -> id > 0 } ?: it.id }
                     .sortedByDescending { it.purchasedAt.orEmpty() }
                 _customFeedItems.value = combined
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isFeedLoading.value = false
             }
@@ -858,6 +1017,11 @@ class MeshMainViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            eventsFeed.collect { list ->
+                updateUnreadEventsState(list)
+            }
+        }
         if (sessionManager.isLoggedIn) {
             refreshData()
         }
@@ -1016,6 +1180,8 @@ class MeshMainViewModel(
                 loadCollegeStudentCard()
             } else if (tab == MainTab.CIRCLES && !isCircleSearching.value) {
                 refreshCircles()
+            } else if (tab == MainTab.EVENTS_FEED) {
+                markEventsFeedAsRead()
             }
         }
     }
@@ -1328,6 +1494,12 @@ class MeshMainViewModel(
         _dockStyle.value = normalized
     }
 
+    fun setMenuStyle(style: String) {
+        val normalized = if (style == "OLD") "OLD" else "NEW"
+        sessionManager.menuStyle = normalized
+        _menuStyle.value = normalized
+    }
+
     fun setDockRightAction(action: String) {
         val normalized = when (action) {
             "SETTINGS", "SEARCH", "DRAWER", "NONE" -> action
@@ -1370,6 +1542,23 @@ class MeshMainViewModel(
         }
     }
 
+    fun setAppFontId(id: String) {
+        sessionManager.appFontId = id
+        _appFontId.value = id
+    }
+
+    fun setAppFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.8f, 1.3f)
+        sessionManager.appFontScale = clamped
+        _appFontScale.value = clamped
+    }
+
+    fun setAppFontWeightDelta(delta: Int) {
+        val clamped = delta.coerceIn(-100, 200)
+        sessionManager.appFontWeightDelta = clamped
+        _appFontWeightDelta.value = clamped
+    }
+
     fun setWallpaper(path: String?) {
         sessionManager.wallpaperPath = path
         _wallpaperPath.value = path
@@ -1410,6 +1599,12 @@ class MeshMainViewModel(
         val clamped = alpha.coerceIn(0.35f, 1f)
         sessionManager.cardOpacity = clamped
         _cardOpacity.value = clamped
+    }
+
+    fun setDockOpacity(alpha: Float) {
+        val clamped = alpha.coerceIn(0.35f, 1f)
+        sessionManager.dockOpacity = clamped
+        _dockOpacity.value = clamped
     }
 
     fun setDockTabs(tabs: List<MainTab>) {
@@ -1731,7 +1926,12 @@ class MeshMainViewModel(
             SettingEntry("cfg_theme", "Тема и цвета", "Оформление, Monet, акцентная палитра", "APPEARANCE"),
             SettingEntry("cfg_wallpaper", "Обои и прозрачность", "Фон экрана, затемнение, размытие, плашки", "APPEARANCE"),
             SettingEntry("cfg_dock", "Нижняя панель (Dock)", "Стиль панели, вкладки, кнопка действия", "APPEARANCE"),
-            SettingEntry("cfg_drawer", "Боковое меню", "Скрытие и показ разделов меню", "APPEARANCE"),
+            SettingEntry(
+                "cfg_drawer",
+                if (_menuStyle.value != "OLD") "Верхнее меню" else "Боковое меню",
+                "Стиль, скрытие и показ разделов меню",
+                "APPEARANCE"
+            ),
             SettingEntry("cfg_notify", "Уведомления об оценках", "Новые оценки, точки, дни рождения", "NOTIFICATIONS"),
             SettingEntry("cfg_gpa", "Средний балл и округление", "Пороги оценок, цель GPA, взвешенный балл", "STUDY"),
             SettingEntry("cfg_updates", "Обновления приложения", "Проверка новой версии на GitHub", "GENERAL")
@@ -1936,6 +2136,37 @@ class MeshMainViewModel(
         _studyPeriodMode.value = mode
     }
 
+    fun setDashboardGpaScope(scope: String) {
+        sessionManager.dashboardGpaScope = scope
+        _dashboardGpaScope.value = scope
+    }
+
+    fun toggleShowScheduleRoom(enabled: Boolean) {
+        sessionManager.showScheduleRoom = enabled
+        _showScheduleRoom.value = enabled
+    }
+
+    fun toggleShowScheduleReplacement(enabled: Boolean) {
+        sessionManager.showScheduleReplacement = enabled
+        _showScheduleReplacement.value = enabled
+    }
+
+    fun toggleShowCollegeIcons(enabled: Boolean) {
+        sessionManager.showCollegeIcons = enabled
+        _showCollegeIcons.value = enabled
+    }
+
+    fun toggleShowScheduleTeacher(enabled: Boolean) {
+        sessionManager.showScheduleTeacher = enabled
+        _showScheduleTeacher.value = enabled
+    }
+
+    fun toggleWidgetShowRoom(enabled: Boolean, onUpdated: (() -> Unit)? = null) {
+        sessionManager.widgetShowRoom = enabled
+        _widgetShowRoom.value = enabled
+        onUpdated?.invoke()
+    }
+
     fun toggleSnowEnabled(enabled: Boolean) {
         sessionManager.isSnowEnabled = enabled
         _isSnowEnabled.value = enabled
@@ -2053,6 +2284,9 @@ class MeshMainViewModel(
                 if (_currentTab.value == MainTab.WORKBOOK || workbookState.value.subjects.isNotEmpty()) {
                     repository.fetchWorkbookOverview(forceRefresh = force)
                 }
+                launch {
+                    runCatching { repository.refreshEventsFeed() }
+                }
             } catch (_: Exception) {
             } finally {
                 watchdogJob.cancel()
@@ -2071,9 +2305,17 @@ class MeshMainViewModel(
         }
     }
 
+    fun selectChild(childId: String) {
+        viewModelScope.launch {
+            repository.selectChild(childId)
+        }
+    }
+
     fun logout() {
         platformClearWebCookies()
         repository.logout()
+        sessionManager.authCookies = null
+        sessionManager.mosIdSession = null
         setCookieSessionLogin(false)
         _currentTab.value = MainTab.AUTH
     }
@@ -2087,17 +2329,17 @@ class MeshMainViewModel(
         }
     }
 
-    fun uploadAvatar(bytes: ByteArray, fileName: String, onResult: (Boolean) -> Unit) {
+    fun uploadAvatar(bytes: ByteArray, fileName: String, onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
-            val success = repository.uploadAvatar(bytes, fileName)
-            onResult(success)
+            val (success, error) = repository.uploadAvatar(bytes, fileName)
+            onResult(success, error)
         }
     }
 
-    fun deleteAvatar(onResult: (Boolean) -> Unit) {
+    fun deleteAvatar(onResult: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
-            val success = repository.deleteAvatar()
-            onResult(success)
+            val (success, error) = repository.deleteAvatar()
+            onResult(success, error)
         }
     }
 
@@ -2515,7 +2757,11 @@ class MeshMainViewModel(
     fun deleteHomeworkAttachment(homeworkEntryStudentId: Long, fileId: Long) {
         viewModelScope.launch {
             repository.deleteHomeworkAttachment(homeworkEntryStudentId, fileId)
-            _selectedHomeworkForDetails.value = homeworkList.value.find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            val updated = homeworkList.value
+                .find { it.homeworkEntryStudentId == homeworkEntryStudentId }
+            if (updated != null) {
+                _selectedHomeworkForDetails.value = updated
+            }
         }
     }
 
@@ -2528,7 +2774,15 @@ class MeshMainViewModel(
     private val _busyWorkId = MutableStateFlow<String?>(null)
     val busyWorkId: StateFlow<String?> = _busyWorkId.asStateFlow()
 
-    private var isGamificationWorkWebView = false
+    private var isGamificationWorkActive = false
+
+    private fun refreshGamificationWorksIfNeeded() {
+        if (!isGamificationWorkActive) return
+        isGamificationWorkActive = false
+        viewModelScope.launch {
+            repository.refreshGamificationWorks()
+        }
+    }
 
     fun refreshMealsMenu() {
         viewModelScope.launch {
@@ -2542,6 +2796,25 @@ class MeshMainViewModel(
         }
     }
 
+    private fun updateUnreadEventsState(list: List<FeedEventItem> = eventsFeed.value) {
+        if (_currentTab.value == MainTab.EVENTS_FEED) {
+            markEventsFeedAsRead(list)
+            return
+        }
+        val seen = sessionManager.eventsFeedSeenIds
+        _hasUnreadEvents.value = list.any { it.id.isNotBlank() && it.id !in seen }
+    }
+
+    fun markEventsFeedAsRead(list: List<FeedEventItem> = eventsFeed.value) {
+        val ids = list.mapNotNull { item -> item.id.takeIf { it.isNotBlank() } }
+        if (ids.isNotEmpty()) {
+            val updated = sessionManager.eventsFeedSeenIds.toMutableSet()
+            updated.addAll(ids)
+            sessionManager.eventsFeedSeenIds = updated
+        }
+        _hasUnreadEvents.value = false
+    }
+
     fun setEventsFeedPlacement(placement: String) {
         val normalized = when (placement) {
             "HEADER_PROFILE_LEFT", "HEADER_LEFT", "DRAWER", "HIDDEN" -> placement
@@ -2551,18 +2824,293 @@ class MeshMainViewModel(
         _eventsFeedPlacement.value = normalized
     }
 
+    private var lastTestRawUrl: String? = null
+    private var lastTestTitle: String = "Тестовое задание"
+    private var lastTestHomeworkEntryId: Long? = null
+    private var lastTestMaterialUuid: String? = null
+    private var lastTestLessonId: Long? = null
+
+    fun openCdzResult(url: String, title: String = "Результат ЦДЗ") {
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (!CdzResultUrl.isResultUrl(url)) {
+            _cdzResultState.value = CdzResultUiState(
+                visible = true,
+                title = title,
+                error = "Ссылка не является результатом попытки ЦДЗ."
+            )
+            return
+        }
+        _cdzResultState.value = CdzResultUiState(
+            visible = true,
+            loading = true,
+            title = title,
+            url = url
+        )
+        viewModelScope.launch {
+            try {
+                val data = cdzResultRepository.load(url)
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        info = data.info,
+                        tasks = data.tasks,
+                        error = null
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = _cdzResultState.value
+                if (current.visible && current.url == url) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        error = if (error is CdzResultException) {
+                            error.message ?: "Не удалось загрузить результат."
+                        } else {
+                            "Не удалось загрузить результат. Попробуйте позже."
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private var lastResultLaunchArgs: (() -> Unit)? = null
+
+    fun openTestResults(
+        url: String,
+        title: String = "Результат ЦДЗ",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null
+    ) {
+        lastResultLaunchArgs = {
+            openTestResults(url, title, homeworkEntryId, materialUuid, lessonId)
+        }
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        _cdzResultState.value = CdzResultUiState(
+            visible = true,
+            loading = true,
+            title = title
+        )
+        viewModelScope.launch {
+            try {
+                val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
+                    .ifBlank { url }
+                if (CdzResultUrl.isResultUrl(resolvedUrl)) {
+                    val data = cdzResultRepository.load(resolvedUrl)
+                    val current = _cdzResultState.value
+                    if (current.visible) {
+                        _cdzResultState.value = current.copy(
+                            loading = false,
+                            url = resolvedUrl,
+                            info = data.info,
+                            tasks = data.tasks,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
+                val solveClient = CdzSolveClient.create(sessionManager, resolvedUrl)
+                val challenge = CdzSolveClient.challengeOf(solveClient.pageUrl)
+                    ?: throw CdzResultException("Не удалось определить идентификатор ЦДЗ.")
+                solveClient.ensureSession()
+
+                val historyJson: JsonObject = solveClient.attemptHistory(challenge)
+                val attempts = historyJson["attempts"] as? JsonArray
+                var latestCompletedId = 0L
+                var latestAnyId = 0L
+                if (attempts != null) {
+                    for (el in attempts) {
+                        val obj = el as? JsonObject ?: continue
+                        val id = obj["attempt_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull ?: 0L
+                        if (id <= 0L) continue
+                        if (id > latestAnyId) latestAnyId = id
+                        val completedAt = obj["complete_attempt"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                        val status = obj["status"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                        if ((completedAt.isNotBlank() && completedAt != "null") || status == "completed" || status == "checked") {
+                            if (id > latestCompletedId) latestCompletedId = id
+                        }
+                    }
+                }
+                val targetAttemptId = when {
+                    latestCompletedId > 0L -> latestCompletedId
+                    latestAnyId > 0L -> latestAnyId
+                    else -> {
+                        val infoJson: JsonObject = solveClient.challengeInfo(challenge)
+                        infoJson["last_attempt_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
+                            ?: infoJson["last_attempt_id"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                            ?: 0L
+                    }
+                }
+                if (targetAttemptId <= 0L) {
+                    throw CdzResultException("Завершённая попытка для этого задания ещё не найдена.")
+                }
+                val resultUrl = "${CdzSolveClient.BASE}/exam/challenge/$challenge/attempt/$targetAttemptId"
+                val data = cdzResultRepository.load(resultUrl)
+                val current = _cdzResultState.value
+                if (current.visible) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        url = resultUrl,
+                        info = data.info,
+                        tasks = data.tasks,
+                        error = null
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val current = _cdzResultState.value
+                if (current.visible) {
+                    _cdzResultState.value = current.copy(
+                        loading = false,
+                        error = error.message?.takeIf { it.isNotBlank() }
+                            ?: "Не удалось загрузить результат ЦДЗ."
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryCdzResult() {
+        val current = _cdzResultState.value
+        val url = current.url
+        if (url != null) {
+            openCdzResult(url, current.title)
+        } else {
+            lastResultLaunchArgs?.invoke()
+        }
+    }
+
+    fun closeCdzResult() {
+        lastResultLaunchArgs = null
+        _cdzResultState.value = CdzResultUiState()
+        refreshGamificationWorksIfNeeded()
+    }
+
     fun openTestExecution(
         url: String,
         title: String = "Тестовое задание",
         homeworkEntryId: Long? = null,
-        materialUuid: String? = null
+        materialUuid: String? = null,
+        lessonId: Long? = null,
+        typeName: String? = null,
+        fromGamificationWork: Boolean = false,
     ) {
-        isGamificationWorkWebView = false
+        closeLessonDetails()
+        closeHomeworkDetails()
+        isGamificationWorkActive = fromGamificationWork
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
+            val effectiveUrl = resolvedUrl.ifBlank { url }
+            val derivedPage = ru.mesh.expressive.data.repository.CdzSolveClient.derivePageUrl(effectiveUrl)
+            val inspectionUrl = derivedPage ?: effectiveUrl
+            val isChallenge = ru.mesh.expressive.data.repository.CdzSolveClient.challengeOf(inspectionUrl) != null
+            val isFizikon = ru.mesh.expressive.data.repository.CdzFizikonClient.isFizikonUrl(inspectionUrl)
+            if (!isChallenge && !isFizikon) {
+                _activeTestExecutionTitle.value = title
+                _activeTestExecutionUrl.value = effectiveUrl
+            } else {
+                cdzSolveNonce += 1
+                _activeCdzSolve.value = CdzSolveLaunch(
+                    url = effectiveUrl,
+                    title = title,
+                    nonce = cdzSolveNonce
+                )
+            }
+        }
+    }
+
+    /**
+     * «Облако знаний» открывается сразу в WebView, без нативного решателя:
+     * у expressive нет поддержки его SCORM/CourseML-плеера.
+     */
+    fun openCloudKnowledgeInAppBrowser(
+        url: String,
+        title: String = "Облако знаний",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null,
+    ) {
+        if (url.isBlank()) return
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        isGamificationWorkActive = false
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
+        _activeTestExecutionTitle.value = title
+        _activeTestExecutionUrl.value = url
+    }
+
+    fun openTestInAppBrowser(
+        url: String,
+        title: String = "Тестовое задание",
+        homeworkEntryId: Long? = null,
+        materialUuid: String? = null,
+        lessonId: Long? = null
+    ) {
+        if (url.isBlank()) return
+        closeLessonDetails()
+        closeHomeworkDetails()
+        if (CdzResultUrl.isResultUrl(url)) {
+            openCdzResult(url, title)
+            return
+        }
+        isGamificationWorkActive = false
+        lastTestRawUrl = url
+        lastTestTitle = title
+        lastTestHomeworkEntryId = homeworkEntryId
+        lastTestMaterialUuid = materialUuid
+        lastTestLessonId = lessonId
         _activeTestExecutionTitle.value = title
         viewModelScope.launch {
-            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid)
+            val resolvedUrl = repository.resolveTestLaunchUrl(url, homeworkEntryId, materialUuid, lessonId)
             _activeTestExecutionUrl.value = resolvedUrl
         }
+    }
+
+    fun closeCdzSolve() {
+        _activeCdzSolve.value = null
+        refreshGamificationWorksIfNeeded()
+    }
+
+    fun refreshTestExecution(): Boolean {
+        val rawUrl = lastTestRawUrl ?: return false
+        if (isGamificationWorkActive) return false
+        viewModelScope.launch {
+            val resolvedUrl = repository.resolveTestLaunchUrl(
+                rawUrl = rawUrl,
+                homeworkEntryId = lastTestHomeworkEntryId,
+                materialUuid = lastTestMaterialUuid,
+                lessonId = lastTestLessonId
+            )
+            _activeTestExecutionUrl.value = resolvedUrl
+        }
+        return true
     }
 
     fun startGamificationWork(work: WorkItem, onError: (String) -> Unit) {
@@ -2572,9 +3120,11 @@ class MeshMainViewModel(
             val result = repository.launchGamificationWork(work)
             _busyWorkId.value = null
             result.onSuccess { url ->
-                isGamificationWorkWebView = true
-                _activeTestExecutionTitle.value = work.title.ifBlank { "Задание за звезды" }
-                _activeTestExecutionUrl.value = url
+                openTestExecution(
+                    url = url,
+                    title = work.title.ifBlank { "Задание за звезды" },
+                    fromGamificationWork = true,
+                )
             }.onFailure { err ->
                 onError(err.message ?: "Не удалось открыть задание. Попробуй позже")
             }
@@ -2596,15 +3146,9 @@ class MeshMainViewModel(
     }
 
     fun closeTestExecution() {
-        val shouldRefreshWorks = isGamificationWorkWebView
-        isGamificationWorkWebView = false
         _activeTestExecutionUrl.value = null
         _activeTestExecutionTitle.value = null
-        if (shouldRefreshWorks) {
-            viewModelScope.launch {
-                repository.refreshGamificationWorks()
-            }
-        }
+        refreshGamificationWorksIfNeeded()
     }
 
     private val _isDownloadingFile = MutableStateFlow(false)
@@ -2723,6 +3267,9 @@ class MeshMainViewModel(
         _isExamsLoading.value = true
         try {
             repository.refreshExams()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
         } finally {
             _isExamsLoading.value = false
         }
@@ -2734,6 +3281,9 @@ class MeshMainViewModel(
             _selectedPrepExamDetail.value = null
             try {
                 _selectedPrepExamDetail.value = repository.fetchExamTasks(examId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isPrepDetailLoading.value = false
             }
@@ -2751,6 +3301,9 @@ class MeshMainViewModel(
             _selectedTaskMaterials.value = null
             try {
                 _selectedTaskMaterials.value = repository.fetchTaskMaterials(examId, taskId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isTaskMaterialsLoading.value = false
             }
@@ -2782,6 +3335,9 @@ class MeshMainViewModel(
             _selectedPortfolioDetail.value = null
             try {
                 _selectedPortfolioDetail.value = repository.fetchPortfolioItemDetail(entityType, id)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isPortfolioDetailLoading.value = false
             }
@@ -2829,6 +3385,9 @@ class MeshMainViewModel(
             try {
                 val url = "https://school.mos.ru/api/college/v1/attestation/pdf"
                 downloadAttachment(url, "attestation.pdf", openAfterDownload = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
             } finally {
                 _isAttestationPdfDownloading.value = false
             }

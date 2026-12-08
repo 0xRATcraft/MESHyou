@@ -39,10 +39,12 @@ fun VacationsCard(
 
     if (upcomingVacation == null && allVacations.isEmpty() && showPlaceholderWhenEmpty) {
         Card(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape),
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
             )
         ) {
             Row(
@@ -88,11 +90,12 @@ fun VacationsCard(
         Card(
             modifier = modifier
                 .fillMaxWidth()
+                .cardBackdropBlur(ExpressiveCardShape)
                 .clip(ExpressiveCardShape)
                 .clickable { showAllVacationsSheet = true },
             shape = ExpressiveCardShape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
             )
         ) {
             val today = Clock.System.todayIn(TimeZone.currentSystemDefault())

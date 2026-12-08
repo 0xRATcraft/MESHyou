@@ -34,6 +34,7 @@ import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
 import ru.mesh.expressive.ui.viewmodel.RatingPeriodMode
 import ru.mesh.expressive.ui.platform.formatDecimal
+import ru.mesh.expressive.util.ProfileNameFormatter
 
 @Composable
 fun RatingScreen(viewModel: MeshMainViewModel) {
@@ -169,7 +170,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                 Icon(
                                     imageVector = Icons.Rounded.EmojiEvents,
                                     contentDescription = null,
-                                    tint = Color.White,
+                                    tint = Color(0xFF1E1B16),
                                     modifier = Modifier.size(30.dp)
                                 )
                             }
@@ -263,7 +264,10 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                     shape = PillShape
                                 )
                             }
-                            items(subjectSummaries, key = { it.subjectId }) { subj ->
+                            itemsIndexed(
+                                subjectSummaries,
+                                key = { idx, subj -> "${idx}_${subj.subjectId}_${subj.subject}" }
+                            ) { _, subj ->
                                 FilterChip(
                                     selected = selectedRatingSubjectId == subj.subjectId,
                                     onClick = { viewModel.selectRatingSubject(subj.subjectId) },
@@ -440,7 +444,11 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                         Text(
                                             text = "${rankItem.rankPlace}",
                                             fontWeight = FontWeight.Bold,
-                                            color = if (rankItem.rankPlace <= 3 || isMe) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = when {
+                                                rankItem.rankPlace in 1..2 -> Color(0xFF1E1B16)
+                                                rankItem.rankPlace == 3 || isMe -> Color.White
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                         )
                                     }
                                 }
@@ -448,8 +456,9 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                 Spacer(modifier = Modifier.width(12.dp))
 
                                 Column {
+                                    val myName = ProfileNameFormatter.fullName(profile.lastName, profile.firstName)
                                     Text(
-                                        text = if (isMe) "${profile.lastName} ${profile.firstName} (Вы)" else rankItem.displayName.ifBlank { "Ученик ${index + 1}" },
+                                        text = if (isMe) (if (myName.isNotBlank()) "$myName (Вы)" else "Вы") else rankItem.displayName.ifBlank { "Ученик ${index + 1}" },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = if (isMe) FontWeight.Bold else FontWeight.SemiBold,
                                         color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface

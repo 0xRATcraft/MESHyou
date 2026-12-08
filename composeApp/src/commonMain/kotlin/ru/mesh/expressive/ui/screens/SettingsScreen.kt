@@ -54,6 +54,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.mesh.expressive.data.ai.AiEndpoint
+import ru.mesh.expressive.data.ai.AiEndpointStore
 import ru.mesh.expressive.ui.components.*
 import ru.mesh.expressive.ui.components.searchHighlight
 import ru.mesh.expressive.ui.platform.formatDecimal
@@ -63,6 +65,7 @@ import ru.mesh.expressive.ui.platform.showPlatformToast
 import ru.mesh.expressive.ui.theme.*
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import ru.mesh.expressive.ui.viewmodel.MeshMainViewModel
+import ru.mesh.expressive.util.ProfileNameFormatter
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,9 +101,15 @@ fun SettingsScreen(
     val notifyConfig by viewModel.marksNotifyConfig.collectAsState()
     val dockStyle by viewModel.dockStyle.collectAsState()
     val dockRightAction by viewModel.dockRightAction.collectAsState()
+    val menuStyle by viewModel.menuStyle.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val accentPresetId by viewModel.accentPresetId.collectAsState()
+    val appFontId by viewModel.appFontId.collectAsState()
+    val appFontScale by viewModel.appFontScale.collectAsState()
+    val appFontWeightDelta by viewModel.appFontWeightDelta.collectAsState()
+    val childrenList by viewModel.childrenList.collectAsState()
+    val isParentAccount by viewModel.isParentAccount.collectAsState()
     val customAccentArgb by viewModel.customAccentArgb.collectAsState()
     val wallpaperAccentArgb by viewModel.wallpaperAccentArgb.collectAsState()
     val themeReveal = ru.mesh.expressive.ui.components.LocalThemeReveal.current
@@ -109,6 +118,7 @@ fun SettingsScreen(
     val wallpaperBlur by viewModel.wallpaperBlur.collectAsState()
     val isTranslucentCards by viewModel.isTranslucentCards.collectAsState()
     val cardOpacity by viewModel.cardOpacity.collectAsState()
+    val dockOpacity by viewModel.dockOpacity.collectAsState()
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
@@ -122,10 +132,16 @@ fun SettingsScreen(
     var isAvatarLoading by remember { mutableStateOf(false) }
     var pendingWallpaperUri by remember { mutableStateOf<String?>(null) }
     var showDockTabsDialog by remember { mutableStateOf(false) }
+    var showAppFontDialog by remember { mutableStateOf(false) }
     var showDrawerVisibilityDialog by remember { mutableStateOf(false) }
     var showGpaTargetDialog by remember { mutableStateOf(false) }
     var showCustomClubDialog by remember { mutableStateOf(false) }
     var editingClub by remember { mutableStateOf<ru.mesh.expressive.data.model.CustomClubItem?>(null) }
+    val aiStore = remember(viewModel) { AiEndpointStore(viewModel.sessionManager) }
+    var aiConfig by remember { mutableStateOf(aiStore.load()) }
+    var aiEditorVisible by remember { mutableStateOf(false) }
+    var aiEditingEndpoint by remember { mutableStateOf<AiEndpoint?>(null) }
+    var aiDeletingEndpoint by remember { mutableStateOf<AiEndpoint?>(null) }
 
     val launchWallpaperPicker = rememberImagePickerLauncher { pathOrUri ->
         if (pathOrUri != null) {
@@ -136,8 +152,9 @@ fun SettingsScreen(
     val launchPhotoPicker = rememberFilePickerLauncher { picked ->
         if (picked != null && picked.bytes.isNotEmpty()) {
             isAvatarLoading = true
-            viewModel.uploadAvatar(picked.bytes, picked.name) {
+            viewModel.uploadAvatar(picked.bytes, picked.name) { ok, err ->
                 isAvatarLoading = false
+                showPlatformToast(if (ok) "Аватар обновлён" else (err ?: "Не удалось обновить аватар"))
             }
         }
     }
@@ -147,6 +164,7 @@ fun SettingsScreen(
             "GENERAL" to "Общее",
             "APPEARANCE" to "Вид",
             "STUDY" to "Учёба",
+            "AI" to "ИИ",
             "NOTIFICATIONS" to "Уведомления"
         )
     }
@@ -228,6 +246,7 @@ fun SettingsScreen(
                             .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val display = ProfileNameFormatter.resolve(profile)
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -249,13 +268,25 @@ fun SettingsScreen(
                                         contentScale = ContentScale.Crop
                                     )
                                 } else {
-                                    val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                                    Text(
-                                        text = initials,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    when {
+                                        display.initials.isNotBlank() -> Text(
+                                            text = display.initials,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        display.isError -> Icon(
+                                            imageVector = Icons.Rounded.ErrorOutline,
+                                            contentDescription = display.name,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(28.dp)
+                                        )
+                                        else -> CircularProgressIndicator(
+                                            modifier = Modifier.size(24.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
 
@@ -282,13 +313,18 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
+                            val displayName = if (viewModel.isLoggedIn) display.name else "Демо-режим"
                             Text(
-                                text = if (viewModel.isLoggedIn) "${profile.firstName} ${profile.lastName}" else "Демо-режим",
+                                text = displayName,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = if (viewModel.isLoggedIn && display.isError) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
                             )
                             Text(
                                 text = if (viewModel.isLoggedIn) "${profile.className} • ${profile.schoolName}" else "Локальные демо-данные",
@@ -297,6 +333,21 @@ fun SettingsScreen(
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (viewModel.isLoggedIn && isParentAccount) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Surface(
+                                    shape = PillShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "Родительский аккаунт",
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(10.dp))
@@ -389,6 +440,60 @@ fun SettingsScreen(
             }
         }
 
+        if (viewModel.isLoggedIn && (isParentAccount || childrenList.size > 1) && childrenList.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsSectionHeader("Дети (${childrenList.size})")
+                    childrenList.forEachIndexed { idx, child ->
+                        val isActive = child.id == profile.id
+                        ExpressiveSegmentedCard(index = idx, count = childrenList.size) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        if (!isActive) viewModel.selectChild(child.id)
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SettingsIconBadge(
+                                    icon = Icons.Rounded.Person,
+                                    accent = isActive
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = child.fullName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    val sub = listOf(child.className, child.schoolName)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • ")
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (isActive) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Выбран",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         } // end GENERAL top
 
         if (selectedSettingsTab.first == "APPEARANCE") {
@@ -449,6 +554,7 @@ fun SettingsScreen(
                         blur = wallpaperBlur,
                         translucentCards = isTranslucentCards,
                         cardOpacity = cardOpacity,
+                        dockOpacity = dockOpacity,
                         onPickWallpaper = { launchWallpaperPicker() },
                         onRemoveWallpaper = {
                             if (themeReveal != null) {
@@ -460,13 +566,14 @@ fun SettingsScreen(
                         onDimChange = { viewModel.setWallpaperDim(it) },
                         onBlurChange = { viewModel.setWallpaperBlur(it) },
                         onToggleTranslucent = { viewModel.toggleTranslucentCards(it) },
-                        onCardOpacityChange = { viewModel.setCardOpacity(it) }
+                        onCardOpacityChange = { viewModel.setCardOpacity(it) },
+                        onDockOpacityChange = { viewModel.setDockOpacity(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 4, count = 8) {
+                ExpressiveSegmentedCard(index = 4, count = 9) {
                     AppIconPickerCard()
                 }
-                ExpressiveSegmentedCard(index = 5, count = 8) {
+                ExpressiveSegmentedCard(index = 5, count = 9) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.TouchApp,
                         title = "Пружинная физика анимаций",
@@ -475,7 +582,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleEnableSpringPhysics(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 6, count = 8) {
+                ExpressiveSegmentedCard(index = 6, count = 9) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Vibration,
                         title = "Тактильный отклик (Вибрация)",
@@ -487,8 +594,93 @@ fun SettingsScreen(
                 SnowSettingsCard(
                     viewModel = viewModel,
                     index = 7,
-                    count = 8
+                    count = 9
                 )
+                ExpressiveSegmentedCard(index = 8, count = 9, highlighted = highlightedSettingKey == "cfg_theme") {
+                    val currentFont = remember(appFontId) {
+                        ru.mesh.expressive.ui.theme.findFontOption(appFontId)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SettingsActionRow(
+                            icon = Icons.Rounded.TextFields,
+                            title = "Шрифт приложения",
+                            subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
+                            onClick = { showAppFontDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Размер шрифта",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${(appFontScale * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                                value = appFontScale.coerceIn(0.85f, 1.25f),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                                    viewModel.setAppFontScale(snapped)
+                                },
+                                valueRange = 0.85f..1.25f,
+                                steps = 7,
+                                valueLabel = { "${(it * 100f).roundToInt()}%" }
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val weightLabel = when {
+                                appFontWeightDelta <= -50 -> "Тонкий (-100)"
+                                appFontWeightDelta < 50 -> "Обычный (0)"
+                                appFontWeightDelta < 150 -> "Средний (+100)"
+                                else -> "Жирный (+200)"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Жирность шрифта",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = weightLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            ru.mesh.expressive.ui.components.M3ExpressiveSlider(
+                                value = appFontWeightDelta.toFloat().coerceIn(-100f, 200f),
+                                onValueChange = { raw ->
+                                    val snapped = ((raw / 100f).roundToInt() * 100).coerceIn(-100, 200)
+                                    viewModel.setAppFontWeightDelta(snapped)
+                                },
+                                valueRange = -100f..200f,
+                                steps = 2,
+                                valueLabel = { v ->
+                                    when {
+                                        v <= -50f -> "Тонкий"
+                                        v < 50f -> "Обычный"
+                                        v < 150f -> "Средний"
+                                        else -> "Жирный"
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -505,7 +697,9 @@ fun SettingsScreen(
                         searchPlacement = searchPlacement,
                         onSelectSearchPlacement = { viewModel.setSearchPlacement(it) },
                         eventsFeedPlacement = eventsFeedPlacement,
-                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) }
+                        onSelectEventsFeedPlacement = { viewModel.setEventsFeedPlacement(it) },
+                        menuStyle = menuStyle,
+                        onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                     )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 5) {
@@ -516,11 +710,16 @@ fun SettingsScreen(
                         onClick = { showDockTabsDialog = true }
                     )
                 }
+                val isTopMenu = menuStyle != "OLD"
                 ExpressiveSegmentedCard(index = 2, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsActionRow(
                         icon = Icons.AutoMirrored.Rounded.MenuOpen,
-                        title = "Разделы бокового меню",
-                        subtitle = "Видимость дополнительных экранов в меню",
+                        title = if (isTopMenu) "Разделы верхнего меню" else "Разделы бокового меню",
+                        subtitle = if (isTopMenu) {
+                            "Видимость и стиль верхнего меню (плитки сверху)"
+                        } else {
+                            "Видимость и стиль бокового меню"
+                        },
                         onClick = { showDrawerVisibilityDialog = true }
                     )
                 }
@@ -567,9 +766,19 @@ fun SettingsScreen(
         if (selectedSettingsTab.first == "STUDY") {
         // Section: Расписание и Домашние задания
         item {
+            var showScheduleDisplaySheet by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Расписание и Задания")
-                ExpressiveSegmentedCard(index = 0, count = 4, highlighted = highlightedSettingKey == "cfg_dock") {
+                ExpressiveSegmentedCard(index = 0, count = 5, highlighted = highlightedSettingKey == "cfg_dock") {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = "Отображение расписания",
+                        subtitle = "Кабинеты, замены, иконки колледжей, виджеты",
+                        accentIcon = true,
+                        onClick = { showScheduleDisplaySheet = true }
+                    )
+                }
+                ExpressiveSegmentedCard(index = 1, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.ViewAgenda,
                         title = "Компактный вид расписания",
@@ -578,7 +787,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleCompactSchedule(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 4) {
+                ExpressiveSegmentedCard(index = 2, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.EventBusy,
                         title = "Скрывать пустые дни",
@@ -587,7 +796,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideEmptyScheduleDays(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 4, highlighted = highlightedSettingKey == "cfg_drawer") {
+                ExpressiveSegmentedCard(index = 3, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsToggleRow(
                         icon = Icons.Rounded.FilterListOff,
                         title = "Скрывать кружки и внеурочку",
@@ -596,7 +805,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideExtraActivities(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 3, count = 4) {
+                ExpressiveSegmentedCard(index = 4, count = 5) {
                     SettingsToggleRow(
                         icon = Icons.Rounded.CheckCircleOutline,
                         title = "Скрывать сделанную домашку",
@@ -605,6 +814,12 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleHideCompletedHomework(it) }
                     )
                 }
+            }
+            if (showScheduleDisplaySheet) {
+                ru.mesh.expressive.ui.components.ScheduleDisplaySettingsSheet(
+                    viewModel = viewModel,
+                    onDismiss = { showScheduleDisplaySheet = false }
+                )
             }
         }
 
@@ -627,9 +842,10 @@ fun SettingsScreen(
 
         // 4. Section: Оценки и Успеваемость
         item {
+            val dashboardGpaScope by viewModel.dashboardGpaScope.collectAsState()
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 SettingsSectionHeader("Оценки и Цели успеваемости")
-                ExpressiveSegmentedCard(index = 0, count = 3, highlighted = highlightedSettingKey == "cfg_gpa") {
+                ExpressiveSegmentedCard(index = 0, count = 4, highlighted = highlightedSettingKey == "cfg_gpa") {
                     SettingsToggleRow(
                         icon = Icons.Rounded.Calculate,
                         title = "Средневзвешенный балл",
@@ -639,7 +855,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleShowWeightedGpa(it) }
                     )
                 }
-                ExpressiveSegmentedCard(index = 1, count = 3) {
+                ExpressiveSegmentedCard(index = 1, count = 4) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SettingsIconBadge(icon = Icons.Rounded.CalendarMonth)
                         Spacer(modifier = Modifier.width(14.dp))
@@ -667,7 +883,32 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                ExpressiveSegmentedCard(index = 2, count = 3) {
+                ExpressiveSegmentedCard(index = 2, count = 4) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconBadge(icon = Icons.Rounded.TrendingUp)
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text("Средний балл на главной", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("За текущий триместр/четверть или за весь год", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    val gpaScopeOptions = remember {
+                        listOf(
+                            "PERIOD" to "Период",
+                            "MONTH" to "Месяц",
+                            "YEAR" to "За год"
+                        )
+                    }
+                    val selectedScope = gpaScopeOptions.find { it.first == dashboardGpaScope } ?: gpaScopeOptions.first()
+                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        items = gpaScopeOptions,
+                        selectedItem = selectedScope,
+                        onItemSelected = { viewModel.setDashboardGpaScope(it.first) },
+                        label = { it.second },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                ExpressiveSegmentedCard(index = 3, count = 4) {
                     GpaTargetScoreContent(
                         gpaTargetScore = gpaTargetScore,
                         onValueChange = { viewModel.setGpaTargetScore(it) },
@@ -889,6 +1130,24 @@ fun SettingsScreen(
         }
 
         } // end NOTIFICATIONS
+
+        if (selectedSettingsTab.first == "AI") {
+            aiSettingsItems(
+                config = aiConfig,
+                onAdd = {
+                    aiEditingEndpoint = null
+                    aiEditorVisible = true
+                },
+                onEdit = { endpoint ->
+                    aiEditingEndpoint = endpoint
+                    aiEditorVisible = true
+                },
+                onDelete = { aiDeletingEndpoint = it },
+                onActivate = { endpoint ->
+                    aiConfig = aiStore.setActive(endpoint.id)
+                },
+            )
+        } // end AI
 
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
@@ -1175,6 +1434,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showAppFontDialog) {
+        ru.mesh.expressive.ui.components.FontPickerDialog(
+            title = "Шрифт приложения",
+            selectedFontId = appFontId,
+            fontScale = appFontScale,
+            fontWeightDelta = appFontWeightDelta,
+            onSelect = { viewModel.setAppFontId(it) },
+            onDismiss = { showAppFontDialog = false }
+        )
+    }
+
     if (showDockTabsDialog) {
         val isGosuslugiProvider = ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isGosuslugiProvider
         val allAvailableTabs = remember(isGosuslugiProvider, isCollegeRegion) {
@@ -1219,7 +1489,9 @@ fun SettingsScreen(
             onToggleTab = { tab, visible ->
                 viewModel.toggleDrawerTabVisibility(tab, visible)
             },
-            onDismiss = { showDrawerVisibilityDialog = false }
+            onDismiss = { showDrawerVisibilityDialog = false },
+            menuStyle = menuStyle,
+            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
         )
     }
 
@@ -1348,6 +1620,7 @@ fun SettingsScreen(
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    val display = ProfileNameFormatter.resolve(profile)
                     Box(
                         modifier = Modifier
                             .size(110.dp)
@@ -1363,13 +1636,25 @@ fun SettingsScreen(
                                 contentScale = ContentScale.Crop
                             )
                         } else {
-                            val initials = "${profile.firstName.firstOrNull() ?: 'М'}${profile.lastName.firstOrNull() ?: 'Э'}"
-                            Text(
-                                text = initials,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            when {
+                                display.initials.isNotBlank() -> Text(
+                                    text = display.initials,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                display.isError -> Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = display.name,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                else -> CircularProgressIndicator(
+                                    modifier = Modifier.size(40.dp),
+                                    strokeWidth = 3.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
 
                         if (isAvatarLoading) {
@@ -1391,12 +1676,19 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = if (profile.firstName.isNotBlank()) "${profile.firstName} ${profile.lastName}" else "Ученик МЭШ",
+                        text = display.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (display.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (profile.className.isNotBlank()) "${profile.className} класс" else "Московская электронная школа",
+                        text = if (profile.className.isNotBlank()) {
+                            "${profile.className} класс"
+                        } else if (ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.isMoscowRegion) {
+                            "Московская электронная школа"
+                        } else {
+                            ru.mesh.expressive.data.remote.RegionRegistry.currentRegion.shortName
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1423,8 +1715,9 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 isAvatarLoading = true
-                                viewModel.deleteAvatar {
+                                viewModel.deleteAvatar { ok, err ->
                                     isAvatarLoading = false
+                                    showPlatformToast(if (ok) "Аватар удалён" else (err ?: "Не удалось удалить аватар"))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -1456,10 +1749,32 @@ fun SettingsScreen(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
         )
     }
+
+    if (aiEditorVisible) {
+        AiEndpointEditorDialog(
+            existing = aiEditingEndpoint,
+            onDismiss = { aiEditorVisible = false },
+            onSave = { endpoint ->
+                aiConfig = aiStore.upsert(endpoint)
+                aiEditorVisible = false
+            },
+        )
+    }
+
+    aiDeletingEndpoint?.let { endpoint ->
+        AiEndpointDeleteDialog(
+            endpoint = endpoint,
+            onDismiss = { aiDeletingEndpoint = null },
+            onConfirm = {
+                aiConfig = aiStore.delete(endpoint.id)
+                aiDeletingEndpoint = null
+            },
+        )
+    }
 }
 
 @Composable
-private fun SettingsSectionHeader(title: String) {
+internal fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
@@ -1470,7 +1785,7 @@ private fun SettingsSectionHeader(title: String) {
 }
 
 @Composable
-private fun ExpressiveSegmentedCard(
+internal fun ExpressiveSegmentedCard(
     index: Int,
     count: Int,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,

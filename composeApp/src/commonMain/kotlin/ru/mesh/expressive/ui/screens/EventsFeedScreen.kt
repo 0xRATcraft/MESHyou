@@ -35,6 +35,10 @@ fun EventsFeedScreen(viewModel: MeshMainViewModel) {
         viewModel.refreshEventsFeed()
     }
 
+    LaunchedEffect(events) {
+        viewModel.markEventsFeedAsRead(events)
+    }
+
     EventsFeedContent(
         events = events,
         isRefreshing = isLoading || isRefreshing,

@@ -22,6 +22,8 @@ fun initAndroidFileOps(context: Context) {
     fileOpsContext = context.applicationContext
 }
 
+internal fun androidFileOpsContext(): Context? = fileOpsContext
+
 private fun sanitizeFileName(name: String): String =
     name.replace(Regex("[^a-zA-Zа-яА-Я0-9._\\- ]"), "_").trim().ifBlank { "file" }
 
