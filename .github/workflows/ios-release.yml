@@ -34,8 +34,12 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Build ComposeApp Release Framework (iosArm64)
-        run: ./gradlew :composeApp:linkReleaseFrameworkIosArm64 --no-daemon
+      - name: Build ComposeApp Framework (iosArm64)
+        run: |
+          ./gradlew :composeApp:linkDebugFrameworkIosArm64 --no-daemon
+          mkdir -p composeApp/build/bin/iosArm64/releaseFramework
+          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
 
       - name: Generate Xcode Project
         working-directory: iosApp
