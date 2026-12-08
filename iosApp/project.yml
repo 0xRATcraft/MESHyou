@@ -10,10 +10,15 @@ targets:
     platform: iOS
     sources:
       - path: iosApp
+        excludes:
+          - Assets.xcassets
+    resources:
+      - path: iosApp/Assets.xcassets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ru.mesh.expressive
         INFOPLIST_FILE: iosApp/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_BITCODE: NO

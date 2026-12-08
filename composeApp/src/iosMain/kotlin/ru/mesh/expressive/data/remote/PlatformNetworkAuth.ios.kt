@@ -9,6 +9,7 @@ import kotlinx.cinterop.convert
 import kotlinx.cinterop.refTo
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import platform.CoreCrypto.CC_SHA256
 import platform.CoreCrypto.CC_SHA256_DIGEST_LENGTH
@@ -17,7 +18,6 @@ import platform.Foundation.NSData
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
-import platform.Foundation.NSURL
 import platform.Foundation.closeFile
 import platform.Foundation.create
 import platform.Foundation.fileHandleForWritingAtPath
@@ -26,8 +26,8 @@ import platform.Foundation.writeData
 import platform.Security.SecRandomCopyBytes
 import platform.Security.errSecSuccess
 import platform.Security.kSecRandomDefault
-import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
+import kotlin.coroutines.resume
 import kotlin.random.Random
 
 actual fun createPlatformHttpClient(followRedirects: Boolean): HttpClient {
@@ -52,7 +52,7 @@ actual fun getOsVersionName(): String = UIDevice.currentDevice.systemVersion.ifB
 
 actual fun getCurrentAppVersion(): String {
     val version = NSBundle.mainBundle.infoDictionary?.get("CFBundleShortVersionString") as? String
-    return version?.takeIf { it.isNotBlank() } ?: "2.9.4"
+    return version?.takeIf { it.isNotBlank() } ?: "2.9.7"
 }
 
 actual fun sha256(bytes: ByteArray): ByteArray {
@@ -77,16 +77,37 @@ actual fun secureRandomBytes(size: Int): ByteArray {
     return bytes
 }
 
-actual suspend fun openBrowserUrl(url: String): Result<Unit> = withContext(Dispatchers.Main) {
-    try {
-        val nsUrl = NSURL.URLWithString(url)
-            ?: return@withContext Result.failure(IllegalArgumentException("Некорректный URL: $url"))
-        UIApplication.sharedApplication.openURL(nsUrl)
-        Result.success(Unit)
-    } catch (e: Exception) {
-        Result.failure(e)
+public interface IOSOAuthPresenter {
+    fun start(url: String, completion: IOSOAuthCompletion)
+    fun cancel()
+}
+
+public interface IOSOAuthCompletion {
+    fun complete(redirectUrl: String?, errorMessage: String?)
+}
+
+internal var iosOAuthPresenter: IOSOAuthPresenter? = null
+
+internal suspend fun openOAuthSession(url: String): Result<String> = withContext(Dispatchers.Main) {
+    val presenter = iosOAuthPresenter
+        ?: return@withContext Result.failure(IllegalStateException("Окно входа недоступно"))
+    suspendCancellableCoroutine { continuation ->
+        presenter.start(url, object : IOSOAuthCompletion {
+            override fun complete(redirectUrl: String?, errorMessage: String?) {
+                val result = if (redirectUrl != null) {
+                    Result.success(redirectUrl)
+                } else {
+                    Result.failure(IllegalStateException(errorMessage ?: "Не удалось открыть окно входа"))
+                }
+                continuation.resume(result)
+            }
+        })
+        continuation.invokeOnCancellation { presenter.cancel() }
     }
 }
+
+actual suspend fun openBrowserUrl(url: String): Result<Unit> =
+    openOAuthSession(url).map { OAuthRedirectBus.emit(it) }
 
 actual fun getPlatformCacheDir(): String {
     return NSTemporaryDirectory().trimEnd('/')
