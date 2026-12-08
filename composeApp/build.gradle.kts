@@ -125,14 +125,13 @@ compose.desktop {
         }
 
         nativeDistributions {
-            targetFormats(
-                TargetFormat.Dmg,
-                TargetFormat.Msi,
-                TargetFormat.Exe,
-                TargetFormat.Deb,
-                TargetFormat.Rpm,
-                TargetFormat.AppImage
-            )
+            val hostOs = System.getProperty("os.name").lowercase()
+            val formats = when {
+                hostOs.contains("mac") -> listOf(TargetFormat.Dmg)
+                hostOs.contains("win") -> listOf(TargetFormat.Msi, TargetFormat.Exe)
+                else -> listOf(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
+            }
+            targetFormats(*formats.toTypedArray())
             packageName = "MeshExpressive"
             packageVersion = "2.9.7"
             description = "Дневник МЭШ Expressive"
