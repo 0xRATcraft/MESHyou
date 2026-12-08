@@ -87,12 +87,12 @@ jobs:
 
           mkdir -p build/ipa/Payload
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
-           (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
+          (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
 
-           unzip -l "build/$IPA_NAME" | grep -q 'Payload/MeshExpressive.app/Assets.car'
-           unzip -p "build/$IPA_NAME" Payload/MeshExpressive.app/Info.plist > build/ipa/Info.plist
-           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" build/ipa/Info.plist >/dev/null
-           shasum -a 256 "build/$IPA_NAME" | tee "build/$IPA_NAME.sha256"
+          unzip -l "build/$IPA_NAME" | grep -q 'Payload/MeshExpressive.app/Assets.car'
+          unzip -p "build/$IPA_NAME" Payload/MeshExpressive.app/Info.plist > build/ipa/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" build/ipa/Info.plist >/dev/null
+          shasum -a 256 "build/$IPA_NAME" | tee "build/$IPA_NAME.sha256"
 
           echo "ipa_path=build/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
