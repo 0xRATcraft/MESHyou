@@ -39,6 +39,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
+          log-accepted-android-sdk-licenses: true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -158,11 +161,17 @@ jobs:
         run: |
           $version = (Select-String -Path composeApp/build.gradle.kts -Pattern 'versionName\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Get-ChildItem -Path composeApp/build/compose/binaries/main -Recurse -Include *.msi,*.exe |
-            ForEach-Object { Copy-Item $_.FullName "out/MeshExpressive-$version-$($_.Extension.TrimStart('.'))$($_.Extension)" }
-          Get-ChildItem out | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$h  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+          $root = "composeApp/build/compose/binaries/main"
+          if (-not (Test-Path $root)) { throw "Package output not found: $root" }
+          $files = Get-ChildItem -Path $root -Recurse -File | Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notlike "MeshExpressive.exe" }
+          if (-not $files) { throw "No MSI/EXE produced under $root" }
+          foreach ($f in $files) {
+            $ext = $f.Extension.TrimStart('.').ToLower()
+            Copy-Item $f.FullName "out/MeshExpressive-$version-$ext.$ext"
+          }
+          Get-ChildItem out -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
           }
           Get-ChildItem out | Select-Object Name
           "version=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
