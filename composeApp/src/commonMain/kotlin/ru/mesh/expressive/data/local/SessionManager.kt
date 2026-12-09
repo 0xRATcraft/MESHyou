@@ -39,6 +39,13 @@ class SessionManager(
     init {
         RegionRegistry.setActiveRegion(selectedRegionId, customRegionUrl)
         RegionRegistry.setCollegeRoleId(collegeRoleId)
+        if (settings.getStringOrNull("epgu_refresh_state") == null &&
+            !settings.getStringOrNull("epgu_session_id").isNullOrBlank()
+        ) {
+            settings.getStringOrNull("oauth_state")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { settings.putString("epgu_refresh_state", it) }
+        }
     }
 
     var selectedRegionId: Int
@@ -237,6 +244,13 @@ class SessionManager(
         set(value) {
             if (value == null) settings.remove("epgu_student_id")
             else settings.putString("epgu_student_id", value)
+        }
+
+    var epguRefreshState: String?
+        get() = settings.getStringOrNull("epgu_refresh_state")
+        set(value) {
+            if (value == null) settings.remove("epgu_refresh_state")
+            else settings.putString("epgu_refresh_state", value)
         }
 
     var epguTimeMarker: String?
@@ -442,6 +456,10 @@ class SessionManager(
     var themeMode: String
         get() = settings.getString("theme_mode", "SYSTEM")
         set(value) = settings.putString("theme_mode", value)
+
+    var visualStyle: String
+        get() = settings.getString("visual_style", "CLASSIC")
+        set(value) = settings.putString("visual_style", value)
 
     var isAmoledDark: Boolean
         get() = settings.getBoolean("is_amoled_dark", false)
@@ -924,7 +942,7 @@ class SessionManager(
             "mesh_refresh_token", "mos_id_session", "oauth_client_is_college", "oauth_code_verifier",
             "oauth_state", "epgu_user_id", "epgu_session_id", "epgu_access_token",
             "epgu_refresh_token", "epgu_ent_token", "epgu_device_id", "epgu_student_id",
-            "epgu_time_marker", "epgu_client_secret", "epgu_role", "epgu_mdm_id",
+            "epgu_time_marker", "epgu_refresh_state", "epgu_client_secret", "epgu_role", "epgu_mdm_id",
             "epgu_is_college", "selected_child_id", "is_parent_account", "cached_children_list"
         ).forEach { settings.remove(it) }
         RegionRegistry.setCollegeRoleId("32")

@@ -52,12 +52,12 @@ private struct NativeDockView: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.75)
                         }
-                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(selected ? selectedTint : Color.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
                             if selected {
                                 RoundedRectangle(cornerRadius: 16)
-                                    .fill(Color.accentColor.opacity(0.12))
+                                    .fill(selectedTint.opacity(0.12))
                             }
                         }
                         .contentShape(Rectangle())
@@ -84,6 +84,10 @@ private struct NativeDockView: View {
             .modifier(DockBackground(glass: state.liquidGlass, opacity: Double(state.opacity)))
             .environment(\.colorScheme, state.darkTheme ? .dark : .light)
         }
+    }
+
+    private var selectedTint: Color {
+        state?.monochrome == true ? (state?.darkTheme == true ? .white : .black) : .accentColor
     }
 }
 

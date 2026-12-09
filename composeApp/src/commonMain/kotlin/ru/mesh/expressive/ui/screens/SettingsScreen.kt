@@ -90,6 +90,7 @@ fun SettingsScreen(
     val gamification by viewModel.gamificationProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
+    val visualStyle by viewModel.visualStyle.collectAsState()
     val isAmoledDark by viewModel.isAmoledDark.collectAsState()
     val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
     val startTab by viewModel.startTab.collectAsState()
@@ -520,6 +521,28 @@ fun SettingsScreen(
                         items = themeOptions,
                         selectedItem = selectedThemeOption,
                         onItemSelected = { viewModel.setThemeMode(it.first) },
+                        label = { it.second },
+                        showCheckmark = true,
+                        scrollable = false
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Стиль интерфейса", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Можно переключить в любой момент",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val visualStyleOptions = remember {
+                        listOf(
+                            ru.mesh.expressive.ui.theme.VISUAL_STYLE_CLASSIC to "Обычный",
+                            ru.mesh.expressive.ui.theme.VISUAL_STYLE_MONOCHROME to "Как в видео"
+                        )
+                    }
+                    val selectedVisualStyle = visualStyleOptions.find { it.first == visualStyle } ?: visualStyleOptions.first()
+                    ru.mesh.expressive.ui.components.M3ConnectedButtonGroup(
+                        items = visualStyleOptions,
+                        selectedItem = selectedVisualStyle,
+                        onItemSelected = { viewModel.setVisualStyle(it.first) },
                         label = { it.second },
                         showCheckmark = true,
                         scrollable = false

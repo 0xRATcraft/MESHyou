@@ -83,6 +83,7 @@ fun App() {
 
     var isMonetEnabled by remember { mutableStateOf(sessionManager.isMonetEnabled) }
     val themeMode by mainViewModel.themeMode.collectAsState()
+    val visualStyle by mainViewModel.visualStyle.collectAsState()
     val isAmoledDark by mainViewModel.isAmoledDark.collectAsState()
     val isSystemDark = isSystemInDarkTheme()
     val useDarkTheme = when (themeMode) {
@@ -104,9 +105,11 @@ fun App() {
     val appFontId by mainViewModel.appFontId.collectAsState()
     val appFontScale by mainViewModel.appFontScale.collectAsState()
     val appFontWeightDelta by mainViewModel.appFontWeightDelta.collectAsState()
+    val showWallpaper = visualStyle != VISUAL_STYLE_MONOCHROME && !wallpaperPath.isNullOrBlank()
+    val activeWallpaperPath = wallpaperPath.takeIf { showWallpaper }
     var rootBoxSize by remember { mutableStateOf(IntSize.Zero) }
     val blurredWallpaperState = rememberBlurredWallpaperState(
-        wallpaperPath = wallpaperPath,
+        wallpaperPath = activeWallpaperPath,
         dimAlpha = wallpaperDim,
         blurRadius = wallpaperBlur,
         isDarkTheme = useDarkTheme,
@@ -120,12 +123,13 @@ fun App() {
             darkTheme = useDarkTheme,
             dynamicColor = isMonetEnabled,
             amoledDark = isAmoledDark,
+            visualStyle = visualStyle,
             accentId = accentPresetId,
             customAccentArgb = customAccentArgb,
             wallpaperAccentArgb = wallpaperAccentArgb,
             translucentCards = isTranslucentCards,
             cardAlpha = cardOpacity,
-            hasWallpaper = !wallpaperPath.isNullOrBlank(),
+            hasWallpaper = showWallpaper,
             appFontId = appFontId,
             appFontScale = appFontScale,
             appFontWeightDelta = appFontWeightDelta
@@ -151,9 +155,9 @@ fun App() {
                             .fillMaxSize()
                             .onSizeChanged { rootBoxSize = it }
                     ) {
-                        if (!wallpaperPath.isNullOrBlank()) {
+                        if (showWallpaper) {
                             WallpaperBackground(
-                                wallpaperPath = wallpaperPath,
+                                wallpaperPath = activeWallpaperPath,
                                 dimAlpha = wallpaperDim,
                                 blurRadius = wallpaperBlur,
                                 isDarkTheme = useDarkTheme
@@ -240,6 +244,8 @@ fun MeshMainApp(
     val isCollegeCardLoading by viewModel.isCollegeStudentCardLoading.collectAsState()
     val isOffline by viewModel.isOffline.collectAsState()
     val wallpaperPath by viewModel.wallpaperPath.collectAsState()
+    val visualStyle by viewModel.visualStyle.collectAsState()
+    val showWallpaper = visualStyle != VISUAL_STYLE_MONOCHROME && !wallpaperPath.isNullOrBlank()
 
     val effectiveRefreshing = isGlobalRefreshing || when (currentTab) {
         MainTab.EVENTS_FEED -> isEventsFeedLoading
@@ -1319,7 +1325,7 @@ fun MeshMainApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        if (!wallpaperPath.isNullOrBlank()) Color.Transparent
+                        if (showWallpaper) Color.Transparent
                         else MaterialTheme.colorScheme.surfaceContainerLow
                     )
             ) {
@@ -1397,7 +1403,7 @@ fun MeshMainApp(
 
                     DesktopWorkspaceSurface(
                         isRefreshing = effectiveRefreshing,
-                        hasWallpaper = !wallpaperPath.isNullOrBlank(),
+                        hasWallpaper = showWallpaper,
                         modifier = Modifier.weight(1f)
                     ) {
                         Box(

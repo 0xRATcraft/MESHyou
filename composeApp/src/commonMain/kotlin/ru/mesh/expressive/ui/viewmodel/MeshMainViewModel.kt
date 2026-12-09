@@ -216,6 +216,9 @@ class MeshMainViewModel(
     private val _themeMode = MutableStateFlow(sessionManager.themeMode)
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
+    private val _visualStyle = MutableStateFlow(sessionManager.visualStyle)
+    val visualStyle: StateFlow<String> = _visualStyle.asStateFlow()
+
     private val _isAmoledDark = MutableStateFlow(sessionManager.isAmoledDark)
     val isAmoledDark: StateFlow<Boolean> = _isAmoledDark.asStateFlow()
 
@@ -822,12 +825,16 @@ class MeshMainViewModel(
     val authWebViewUrl: StateFlow<String?> = _authWebViewUrl.asStateFlow()
 
     private var oauthJob: Job? = null
+    private var oauthCallbackConsumed = false
 
     private fun cancelOAuthRequest(cancelBrowser: Boolean = true) {
         oauthJob?.cancel()
         oauthJob = null
         if (cancelBrowser) {
             ru.mesh.expressive.data.remote.cancelBrowserUrl()
+            sessionManager.oauthState = null
+            sessionManager.oauthCodeVerifier = null
+            oauthCallbackConsumed = false
         }
     }
 
@@ -869,6 +876,8 @@ class MeshMainViewModel(
     }
 
     fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}) {
+        if (oauthCallbackConsumed) return
+        oauthCallbackConsumed = true
         cancelOAuthRequest(cancelBrowser = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
@@ -886,9 +895,11 @@ class MeshMainViewModel(
                     saveAuthToken(safeToken)
                     onSuccess()
                 } else {
+                    oauthCallbackConsumed = false
                     _oAuthError.value = "Сервер не вернул токен МЭШ"
                 }
             }.onFailure { err ->
+                oauthCallbackConsumed = false
                 _oAuthError.value = err.message ?: "Ошибка авторизации"
             }
         }
@@ -1499,6 +1510,12 @@ class MeshMainViewModel(
     fun setThemeMode(mode: String) {
         sessionManager.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setVisualStyle(style: String) {
+        val normalized = if (style == "MONOCHROME") "MONOCHROME" else "CLASSIC"
+        sessionManager.visualStyle = normalized
+        _visualStyle.value = normalized
     }
 
     fun toggleAmoledDark(enabled: Boolean) {

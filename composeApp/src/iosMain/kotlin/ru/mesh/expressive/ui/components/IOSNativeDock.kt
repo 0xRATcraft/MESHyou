@@ -2,7 +2,6 @@ package ru.mesh.expressive.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -16,6 +15,8 @@ import androidx.compose.ui.viewinterop.UIKitViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.UIKit.UIViewController
 import ru.mesh.expressive.ui.theme.LocalIsDarkTheme
+import ru.mesh.expressive.ui.theme.LocalVisualStyle
+import ru.mesh.expressive.ui.theme.VISUAL_STYLE_MONOCHROME
 import ru.mesh.expressive.ui.viewmodel.MainTab
 
 @OptIn(ExperimentalForeignApi::class)
@@ -31,6 +32,7 @@ class IOSDockState(
     val showsSearch: Boolean,
     val liquidGlass: Boolean,
     val darkTheme: Boolean,
+    val monochrome: Boolean,
     val opacity: Float
 ):
     Any() {
@@ -81,14 +83,13 @@ internal class IOSNativeDock(private val factory: IOSDockFactory) : NativeDock {
         }
         val state = IOSDockState(
             tabModels, currentTab.name, onSearchClick != null, liquidGlass,
-            LocalIsDarkTheme.current, opacity
+            LocalIsDarkTheme.current, LocalVisualStyle.current == VISUAL_STYLE_MONOCHROME, opacity
         )
 
         UIKitViewController(
             factory = factory::makeDock,
             modifier = modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .height(64.dp),
             update = { factory.updateDock(it, state, actions) },

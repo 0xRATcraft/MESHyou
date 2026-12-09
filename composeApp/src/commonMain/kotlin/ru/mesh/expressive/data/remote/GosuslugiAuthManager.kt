@@ -178,30 +178,32 @@ class GosuslugiAuthManager(
     suspend fun handleAuthRedirect(uriString: String): Result<String> = withContext(Dispatchers.IO) {
         try {
             val uri = ParsedUrl.parse(uriString)
-            val callbackError = uri.getQueryParameter("error")
-            if (!callbackError.isNullOrBlank()) {
-                val desc = uri.getQueryParameter("error_description") ?: callbackError
-                return@withContext Result.failure(
-                    IllegalStateException("Ошибка ЕСИА: $callbackError ($desc)")
-                )
-            }
-
-            val fatCode = uri.getQueryParameter("fat_code")
-                ?: uri.getQueryParameter("code")
-                ?: return@withContext Result.failure(
-                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата: $uriString")
-                )
-
-            val state = uri.getQueryParameter("state")
-            val savedState = sessionManager.oauthState
-            if (savedState != null && state != null && savedState != state) {
+            val state = uri.getQueryParameter("state")?.takeIf { it.isNotBlank() }
+            val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
+            if (savedState == null || state == null || savedState != state) {
                 return@withContext Result.failure(
                     IllegalStateException("Несовпадение параметра state (CSRF защита)")
                 )
             }
 
-            val effectiveState = state ?: savedState ?: ""
-            val codeVerifier = sessionManager.oauthCodeVerifier
+            val savedVerifier = sessionManager.oauthCodeVerifier
+            sessionManager.oauthState = null
+            sessionManager.oauthCodeVerifier = null
+
+            val callbackError = uri.getQueryParameter("error")
+            if (!callbackError.isNullOrBlank()) {
+                val desc = uri.getQueryParameter("error_description")?.takeIf { it.isNotBlank() } ?: callbackError
+                return@withContext Result.failure(
+                    IllegalStateException("Ошибка ЕСИА: $callbackError ($desc)")
+                )
+            }
+
+            val fatCode = uri.getQueryParameter("fat_code")?.takeIf { it.isNotBlank() }
+                ?: uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+                ?: return@withContext Result.failure(
+                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата")
+                )
+            val codeVerifier = savedVerifier?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
             val clientSecret = sessionManager.epguClientSecret
                 ?: return@withContext Result.failure(IllegalStateException("Параметр client_secret отсутствует в сессии"))
@@ -221,7 +223,7 @@ class GosuslugiAuthManager(
                     append("client_id", CLIENT_ID)
                     append("client_secret", clientSecret)
                     append("scope", SCOPE)
-                    append("state", effectiveState)
+                    append("state", state)
                     append("timestamp", timeMarker)
                     append("instanceId", entToken)
                     append("redirect_uri", TOKEN_REDIRECT_URI)
@@ -280,6 +282,7 @@ class GosuslugiAuthManager(
             sessionManager.epguSessionId = sessionId
             sessionManager.epguAccessToken = effectiveAccessToken
             sessionManager.epguRefreshToken = esiaTokens.refreshToken
+            sessionManager.epguRefreshState = state
             sessionManager.authToken = effectiveAccessToken
 
             Result.success(effectiveAccessToken)
@@ -361,7 +364,7 @@ class GosuslugiAuthManager(
         return try {
             val clientSecret = sessionManager.epguClientSecret ?: return null
             val timeMarker = sessionManager.epguTimeMarker ?: return null
-            val state = sessionManager.oauthState ?: Uuid.random().toString()
+            val state = sessionManager.epguRefreshState ?: Uuid.random().toString()
 
             val resp = httpClient.submitForm(
                 url = TOKEN_ENDPOINT,
@@ -406,6 +409,7 @@ class GosuslugiAuthManager(
             if (!esiaTokens.refreshToken.isNullOrBlank()) {
                 sessionManager.epguRefreshToken = esiaTokens.refreshToken
             }
+            sessionManager.epguRefreshState = state
             sessionManager.authToken = newAccess
             newAccess
         } catch (_: Exception) {
