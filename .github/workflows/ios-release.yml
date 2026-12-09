@@ -13,8 +13,8 @@ on:
 
 jobs:
   build-ipa:
-    runs-on: macos-15
-    timeout-minutes: 35
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     permissions:
       contents: write
 
@@ -36,10 +36,14 @@ jobs:
 
       - name: Build ComposeApp Framework (iosArm64)
         run: |
-          ./gradlew :composeApp:linkDebugFrameworkIosArm64 --no-daemon
+          BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
+            PLATFORM_NAME=iphoneos ARCHS=arm64 ./gradlew \
+            :composeApp:linkDebugFrameworkIosArm64 :composeApp:syncComposeResourcesForIos --no-daemon
           mkdir -p composeApp/build/bin/iosArm64/releaseFramework
           rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
-          cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
+            composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          test -n "$(find iosApp/build/resources/compose-resources -type f -name '*.ttf' -print -quit)"
 
       - name: Generate Xcode Project
         working-directory: iosApp
@@ -73,6 +77,15 @@ jobs:
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
           (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
 
+          unzip -Z1 "build/$IPA_NAME" > build/ipa/entries.txt
+          grep -Fx 'Payload/MeshExpressive.app/Assets.car' build/ipa/entries.txt
+          while IFS= read -r resource; do
+            grep -Fx "Payload/MeshExpressive.app/${resource#iosApp/build/resources/}" build/ipa/entries.txt
+          done < <(find iosApp/build/resources/compose-resources -type f)
+          unzip -p "build/$IPA_NAME" Payload/MeshExpressive.app/Info.plist > build/ipa/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" build/ipa/Info.plist >/dev/null
+          shasum -a 256 "build/$IPA_NAME" | tee "build/$IPA_NAME.sha256"
+
           echo "ipa_path=build/$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "release_tag=$TAG_NAME" >> "$GITHUB_OUTPUT"
@@ -81,7 +94,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.ipa_name }}
-          path: ${{ steps.package.outputs.ipa_path }}
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.ipa_path }}.sha256
 
       - name: Upload IPA to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
