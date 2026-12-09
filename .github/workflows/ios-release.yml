@@ -36,11 +36,14 @@ jobs:
 
       - name: Build ComposeApp Framework (iosArm64)
         run: |
-          ./gradlew :composeApp:linkDebugFrameworkIosArm64 --no-daemon
+          BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
+            PLATFORM_NAME=iphoneos ARCHS=arm64 ./gradlew \
+            :composeApp:linkDebugFrameworkIosArm64 :composeApp:syncComposeResourcesForIos --no-daemon
           mkdir -p composeApp/build/bin/iosArm64/releaseFramework
           rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
           cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
             composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          test -n "$(find iosApp/build/resources/compose-resources -type f -name '*.ttf' -print -quit)"
 
       - name: Generate Xcode Project
         working-directory: iosApp
@@ -74,7 +77,11 @@ jobs:
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
           (cd build/ipa && zip -qry "../$IPA_NAME" Payload)
 
-          unzip -l "build/$IPA_NAME" | grep -q 'Payload/MeshExpressive.app/Assets.car'
+          unzip -Z1 "build/$IPA_NAME" > build/ipa/entries.txt
+          grep -Fx 'Payload/MeshExpressive.app/Assets.car' build/ipa/entries.txt
+          while IFS= read -r resource; do
+            grep -Fx "Payload/MeshExpressive.app/${resource#iosApp/build/resources/}" build/ipa/entries.txt
+          done < <(find iosApp/build/resources/compose-resources -type f)
           unzip -p "build/$IPA_NAME" Payload/MeshExpressive.app/Info.plist > build/ipa/Info.plist
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" build/ipa/Info.plist >/dev/null
           shasum -a 256 "build/$IPA_NAME" | tee "build/$IPA_NAME.sha256"
