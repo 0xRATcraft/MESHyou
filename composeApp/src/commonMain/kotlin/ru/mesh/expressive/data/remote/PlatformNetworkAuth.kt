@@ -7,9 +7,10 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.plugin
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 import ru.mesh.expressive.util.RegionDiagnosticsLog
@@ -71,11 +72,12 @@ expect fun renameFile(fromPath: String, toPath: String): Boolean
  * Поток входящих OAuth callback URL (deep link на Android/iOS или локальный HTTP callback на Desktop).
  */
 object OAuthRedirectBus {
-    private val _redirects = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val redirects: SharedFlow<String> = _redirects.asSharedFlow()
+    // Keep callbacks that arrive before the ViewModel starts collecting.
+    private val pendingRedirects = Channel<String>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val redirects: Flow<String> = pendingRedirects.receiveAsFlow()
 
     fun emit(redirectUrl: String) {
-        _redirects.tryEmit(redirectUrl)
+        if (redirectUrl.isNotBlank()) pendingRedirects.trySend(redirectUrl)
     }
 }
 

@@ -39,6 +39,7 @@ import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.OAuthRedirectBus
+import ru.mesh.expressive.data.remote.ParsedUrl
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
@@ -1016,7 +1017,10 @@ class MeshMainViewModel(
         }
         viewModelScope.launch {
             OAuthRedirectBus.redirects.collect { redirectUrl ->
-                handleAuthDeepLink(redirectUrl)
+                val state = ParsedUrl.parse(redirectUrl).getQueryParameter("state")
+                if (!state.isNullOrBlank() && state == sessionManager.oauthState) {
+                    handleAuthDeepLink(redirectUrl)
+                }
             }
         }
         viewModelScope.launch {
