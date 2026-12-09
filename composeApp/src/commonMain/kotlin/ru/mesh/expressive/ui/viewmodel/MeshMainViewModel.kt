@@ -876,8 +876,10 @@ class MeshMainViewModel(
         }
     }
 
-    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}) {
-        if (oauthCallbackConsumed) return
+    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}): Boolean {
+        if (oauthCallbackConsumed) return true
+        val state = ParsedUrl.parse(uriString).getQueryParameter("state")
+        if (state.isNullOrBlank() || state != sessionManager.oauthState) return false
         oauthCallbackConsumed = true
         cancelOAuthRequest(cancelBrowser = false)
         _isOAuthLoading.value = true
@@ -904,6 +906,7 @@ class MeshMainViewModel(
                 _oAuthError.value = err.message ?: "Ошибка авторизации"
             }
         }
+        return true
     }
 
     fun resetOAuthState() {
@@ -1017,10 +1020,7 @@ class MeshMainViewModel(
         }
         viewModelScope.launch {
             OAuthRedirectBus.redirects.collect { redirectUrl ->
-                val state = ParsedUrl.parse(redirectUrl).getQueryParameter("state")
-                if (!state.isNullOrBlank() && state == sessionManager.oauthState) {
-                    handleAuthDeepLink(redirectUrl)
-                }
+                handleAuthDeepLink(redirectUrl)
             }
         }
         viewModelScope.launch {
