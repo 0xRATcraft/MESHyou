@@ -172,9 +172,11 @@ internal class CdzReadApi(
                             value = requestJson.encodeToByteArray(),
                             headers = Headers.build {
                                 append(HttpHeaders.ContentType, "application/json")
+                                // formData already adds `form-data; name="request"`.
+                                // Add only the filename to avoid duplicating that header.
                                 append(
                                     HttpHeaders.ContentDisposition,
-                                    "form-data; name=\"request\"; filename=\"blob\""
+                                    "filename=\"blob\""
                                 )
                             }
                         )
