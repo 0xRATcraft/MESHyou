@@ -151,9 +151,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build MSI and EXE
+      - name: Build MSI, EXE and app image
         shell: pwsh
-        run: ./gradlew :composeApp:packageMsi :composeApp:packageExe -PwindowsBuild=true --no-daemon --stacktrace
+        run: ./gradlew :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true --no-daemon --stacktrace
 
       - name: Collect artifacts
         id: collect
@@ -161,19 +161,37 @@ jobs:
         run: |
           $version = (Select-String -Path composeApp/build.gradle.kts -Pattern 'versionName\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          $root = "composeApp/build/compose/binaries/main"
-          if (-not (Test-Path $root)) { throw "Package output not found: $root" }
-          $files = Get-ChildItem -Path $root -Recurse -File | Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notlike "MeshExpressive.exe" }
-          if (-not $files) { throw "No MSI/EXE produced under $root" }
-          foreach ($f in $files) {
+          $buildRoot = "composeApp/build"
+
+          Write-Host "--- compose output directories ---"
+          if (Test-Path "$buildRoot/compose") {
+            Get-ChildItem -Path "$buildRoot/compose" -Recurse -Directory | Select-Object -ExpandProperty FullName
+          } else {
+            Write-Host "no compose output directory"
+          }
+
+          $packages = Get-ChildItem -Path $buildRoot -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notlike "MeshExpressive.exe" }
+          foreach ($f in $packages) {
             $ext = $f.Extension.TrimStart('.').ToLower()
             Copy-Item $f.FullName "out/MeshExpressive-$version-$ext.$ext"
           }
+
+          $appDir = Get-ChildItem -Path $buildRoot -Recurse -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -eq "MeshExpressive" -and $_.FullName -match "binaries" } |
+            Select-Object -First 1
+          if ($appDir) {
+            Compress-Archive -Path $appDir.FullName -DestinationPath "out/MeshExpressive-$version-windows.zip" -Force
+          }
+
           Get-ChildItem out -File | ForEach-Object {
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
           }
-          Get-ChildItem out | Select-Object Name
+
+          $produced = Get-ChildItem out -File
+          if (-not $produced) { throw "No Windows artifacts were produced under $buildRoot" }
+          $produced | Select-Object Name, Length
           "version=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v4
