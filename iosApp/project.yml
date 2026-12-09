@@ -1,6 +1,6 @@
 name: MeshExpressive
 options:
-  bundleIdPrefix: ru.mesh.expressive
+  bundleIdPrefix: ru.ratcraft.meshyou
   deploymentTarget:
     iOS: "15.0"
 
@@ -16,7 +16,7 @@ targets:
         optional: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ru.mesh.expressive
+        PRODUCT_BUNDLE_IDENTIFIER: ru.ratcraft.meshyou
         INFOPLIST_FILE: iosApp/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"

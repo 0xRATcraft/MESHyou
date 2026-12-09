@@ -54,7 +54,7 @@ jobs:
         run: |
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "artifact=MeshExpressive-${VERSION}-android.apk" >> "$GITHUB_OUTPUT"
+          echo "artifact=MESHyou-${VERSION}-android.apk" >> "$GITHUB_OUTPUT"
 
       - name: Normalize APK name
         run: |
@@ -120,7 +120,7 @@ jobs:
         id: version
         run: |
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          IPA="MeshExpressive-${VERSION}-ios.ipa"
+          IPA="MESHyou-${VERSION}-ios.ipa"
           mkdir -p build/ipa/Payload
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
           (cd build/ipa && zip -qry "../$IPA" Payload)
@@ -174,14 +174,14 @@ jobs:
             Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notlike "MeshExpressive.exe" }
           foreach ($f in $packages) {
             $ext = $f.Extension.TrimStart('.').ToLower()
-            Copy-Item $f.FullName "out/MeshExpressive-$version-$ext.$ext"
+            Copy-Item $f.FullName "out/MESHyou-$version-$ext.$ext"
           }
 
           $appDir = Get-ChildItem -Path $buildRoot -Recurse -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -eq "MeshExpressive" -and $_.FullName -match "binaries" } |
             Select-Object -First 1
           if ($appDir) {
-            Compress-Archive -Path $appDir.FullName -DestinationPath "out/MeshExpressive-$version-windows.zip" -Force
+            Compress-Archive -Path $appDir.FullName -DestinationPath "out/MESHyou-$version-windows.zip" -Force
           }
 
           Get-ChildItem out -File | ForEach-Object {
@@ -224,8 +224,8 @@ jobs:
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           mkdir -p out
           DMG=$(find composeApp/build/compose/binaries/main/dmg -name '*.dmg' | head -n1)
-          cp "$DMG" "out/MeshExpressive-${VERSION}-macos.dmg"
-          (cd out && shasum -a 256 MeshExpressive-${VERSION}-macos.dmg > MeshExpressive-${VERSION}-macos.dmg.sha256)
+          cp "$DMG" "out/MESHyou-${VERSION}-macos.dmg"
+          (cd out && shasum -a 256 MESHyou-${VERSION}-macos.dmg > MESHyou-${VERSION}-macos.dmg.sha256)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4

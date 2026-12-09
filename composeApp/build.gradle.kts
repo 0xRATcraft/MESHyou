@@ -90,15 +90,15 @@ kotlin {
 }
 
 android {
-    namespace = "ru.mesh.expressive"
+    namespace = "ru.ratcraft.meshyou"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "ru.mesh.expressive"
+        applicationId = "ru.ratcraft.meshyou"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 43
-        versionName = "2.9.7"
+        versionCode = 44
+        versionName = "2.10.0"
     }
     packaging {
         resources {
@@ -120,9 +120,12 @@ dependencies {
     debugImplementation(compose.uiTooling)
 }
 
+compose.resources {
+    packageOfResClass = "ru.ratcraft.meshyou.generated.resources"
+}
 compose.desktop {
     application {
-        mainClass = "ru.mesh.expressive.MainKt"
+        mainClass = "ru.ratcraft.meshyou.MainKt"
         jvmArgs += listOf(
             "-Dsun.awt.noerasebackground=true",
             "-Dskiko.vsync.enabled=false"
@@ -140,21 +143,21 @@ compose.desktop {
                 else -> listOf(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
             }
             targetFormats(*formats.toTypedArray())
-            packageName = "MeshExpressive"
-            packageVersion = "2.9.7"
-            description = "Mesh Expressive Diary"
-            vendor = "Mesh Expressive"
+            packageName = "MESHyou"
+            packageVersion = "2.10.0"
+            description = "MESHyou - Mesh diary client"
+            vendor = "RATcraft"
 
             linux {
-                packageName = "mesh-expressive"
+                packageName = "meshyou"
             }
             windows {
-                menuGroup = "Mesh Expressive"
+                menuGroup = "MESHyou"
                 upgradeUuid = "8f4b2c1a-3d6e-4a9b-9c2d-1e5f7a8b9c0d"
                 iconFile.set(project.file("src/desktopMain/resources/icon.ico"))
             }
             macOS {
-                bundleID = "ru.mesh.expressive.desktop"
+                bundleID = "ru.ratcraft.meshyou.desktop"
             }
         }
     }

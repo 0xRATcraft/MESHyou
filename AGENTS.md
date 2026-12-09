@@ -1,11 +1,11 @@
-# AGENTS.md — MESHyou (Mesh Expressive KMP)
+# AGENTS.md — MESHyou
 
 Руководство для агентов и разработчиков, работающих с этим репозиторием.
 
 ## Что это
 
-MESHyou — Kotlin Multiplatform + Compose Multiplatform порт Android-приложения
-«Дневник МЭШ Expressive» (`ru.mesh.expressive`). Один общий UI и бизнес-логика
+MESHyou («МЭШyou») — Kotlin Multiplatform + Compose Multiplatform приложение
+«Дневник МЭШ Expressive» (`ru.ratcraft.meshyou`). Один общий UI и бизнес-логика
 собираются под четыре платформы:
 
 | Платформа | Source set | Формат артефакта |
