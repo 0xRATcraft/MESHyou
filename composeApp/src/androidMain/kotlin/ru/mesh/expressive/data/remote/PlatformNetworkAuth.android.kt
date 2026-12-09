@@ -71,6 +71,8 @@ actual suspend fun openBrowserUrl(url: String): Result<Unit> = withContext(Dispa
     }
 }
 
+actual fun cancelBrowserUrl() = Unit
+
 actual fun getPlatformCacheDir(): String {
     return AndroidPlatformHolder.appContext?.cacheDir?.absolutePath
         ?: System.getProperty("java.io.tmpdir")

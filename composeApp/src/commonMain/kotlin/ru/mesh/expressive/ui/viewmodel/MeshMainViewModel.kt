@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -271,6 +272,9 @@ class MeshMainViewModel(
 
     private val _dockOpacity = MutableStateFlow(sessionManager.dockOpacity)
     val dockOpacity: StateFlow<Float> = _dockOpacity.asStateFlow()
+
+    private val _liquidGlass = MutableStateFlow(sessionManager.liquidGlass)
+    val liquidGlass: StateFlow<Boolean> = _liquidGlass.asStateFlow()
 
     val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
         .map { it.isCollege }
@@ -817,11 +821,22 @@ class MeshMainViewModel(
     private val _authWebViewUrl = MutableStateFlow<String?>(null)
     val authWebViewUrl: StateFlow<String?> = _authWebViewUrl.asStateFlow()
 
+    private var oauthJob: Job? = null
+
+    private fun cancelOAuthRequest(cancelBrowser: Boolean = true) {
+        oauthJob?.cancel()
+        oauthJob = null
+        if (cancelBrowser) {
+            ru.mesh.expressive.data.remote.cancelBrowserUrl()
+        }
+    }
+
     fun prepareAuthWebViewUrl(useEsia: Boolean = true) {
+        cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
         _authWebViewUrl.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
                 gosuslugiAuthManager.buildAuthUrl()
             } else {
@@ -837,9 +852,10 @@ class MeshMainViewModel(
     }
 
     fun startOAuthLogin(useEsia: Boolean = true) {
+        cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
                 gosuslugiAuthManager.startAuthFlow()
             } else {
@@ -853,9 +869,10 @@ class MeshMainViewModel(
     }
 
     fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}) {
+        cancelOAuthRequest(cancelBrowser = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider || uriString.startsWith("gosuslugi-school://")) {
                 gosuslugiAuthManager.handleAuthRedirect(uriString)
             } else {
@@ -878,6 +895,7 @@ class MeshMainViewModel(
     }
 
     fun resetOAuthState() {
+        cancelOAuthRequest()
         _isOAuthLoading.value = false
         _oAuthError.value = null
         _authWebViewUrl.value = null
@@ -1605,6 +1623,11 @@ class MeshMainViewModel(
         val clamped = alpha.coerceIn(0.35f, 1f)
         sessionManager.dockOpacity = clamped
         _dockOpacity.value = clamped
+    }
+
+    fun setLiquidGlass(enabled: Boolean) {
+        sessionManager.liquidGlass = enabled
+        _liquidGlass.value = enabled
     }
 
     fun setDockTabs(tabs: List<MainTab>) {

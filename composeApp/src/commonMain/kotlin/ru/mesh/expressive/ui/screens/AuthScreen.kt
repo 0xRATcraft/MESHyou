@@ -68,6 +68,12 @@ fun AuthScreen(
     var showRegionPicker by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.resetOAuthState()
+        }
+    }
+
     LaunchedEffect(pendingAuthQrLogin, selectedRegion.supportsQrLogin) {
         if (pendingAuthQrLogin) {
             if (selectedRegion.supportsQrLogin) {

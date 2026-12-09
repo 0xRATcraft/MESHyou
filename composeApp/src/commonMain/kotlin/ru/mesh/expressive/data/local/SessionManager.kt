@@ -531,6 +531,10 @@ class SessionManager(
         get() = settings.getString("dock_style", "CONNECTED")
         set(value) = settings.putString("dock_style", value)
 
+    var liquidGlass: Boolean
+        get() = settings.getBoolean("ios_dock_liquid_glass", false)
+        set(value) = settings.putBoolean("ios_dock_liquid_glass", value)
+
     var dockRightAction: String
         get() = settings.getString("dock_right_action", "SETTINGS")
         set(value) = settings.putString("dock_right_action", value)

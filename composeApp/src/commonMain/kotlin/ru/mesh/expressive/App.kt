@@ -207,6 +207,8 @@ fun MeshMainApp(
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
     val menuStyle by viewModel.menuStyle.collectAsState()
     val dockOpacity by viewModel.dockOpacity.collectAsState()
+    val liquidGlass by viewModel.liquidGlass.collectAsState()
+    val nativeDock = LocalNativeDock.current
     val isDesktop = isDesktopPlatform()
     val isTopMenu = !isDesktop && menuStyle != "OLD"
     val topMenuState = rememberTopPullMenuState()
@@ -1158,6 +1160,23 @@ fun MeshMainApp(
                                             isSearchOpen = false
                                             searchQuery = ""
                                         }
+                                    )
+                                } else if (nativeDock != null && dockStyle == "CONNECTED") {
+                                    nativeDock.Content(
+                                        tabs = dockTabs,
+                                        currentTab = currentTab,
+                                        liquidGlass = liquidGlass,
+                                        opacity = dockOpacity,
+                                        onTabSelected = onDockTabSelected,
+                                        onSearchClick = if (searchPlacement == "DOCK") {
+                                            {
+                                                searchQuery = ""
+                                                isSearchOpen = true
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier.onGloballyPositioned { dockTargetRect = it.boundsInRoot() }
                                     )
                                 } else if (dockStyle == "CAPSULE") {
                                     val effectiveRightAction = when (searchPlacement) {

@@ -5,7 +5,7 @@ import ComposeApp
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
         MainViewControllerKt.setOAuthPresenter(presenter: OAuthPresenter.shared)
-        return MainViewControllerKt.MainViewController()
+        return MainViewControllerKt.MainViewController(dockFactory: NativeDockFactory())
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

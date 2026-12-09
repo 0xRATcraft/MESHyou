@@ -42,10 +42,15 @@ final class OAuthPresenter: NSObject, IOSOAuthPresenter {
             return
         }
 
-        let window = UIApplication.shared.connectedScenes
+        let activeWindows = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?
-            .keyWindow
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap { $0.windows }
+        let window = activeWindows.first {
+            $0.isKeyWindow && !$0.isHidden && $0.alpha > 0 && $0.windowLevel == .normal && $0.rootViewController != nil
+        } ?? activeWindows.first {
+            !$0.isHidden && $0.alpha > 0 && $0.windowLevel == .normal && $0.rootViewController != nil
+        }
         guard let window else {
             completion.complete(redirectUrl: nil, errorMessage: "Не удалось найти активное окно приложения")
             return

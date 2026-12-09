@@ -88,6 +88,10 @@ public interface IOSOAuthCompletion {
 
 internal var iosOAuthPresenter: IOSOAuthPresenter? = null
 
+actual fun cancelBrowserUrl() {
+    iosOAuthPresenter?.cancel()
+}
+
 internal suspend fun openOAuthSession(url: String): Result<String> = withContext(Dispatchers.Main) {
     val presenter = iosOAuthPresenter
         ?: return@withContext Result.failure(IllegalStateException("Окно входа недоступно"))

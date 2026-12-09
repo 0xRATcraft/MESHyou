@@ -732,6 +732,7 @@ fun DockStylePickerCard(
 ) {
     val haptic = LocalHapticFeedback.current
     val isDesktop = ru.mesh.expressive.ui.platform.isDesktopPlatform()
+    val hasNativeDock = LocalNativeDock.current != null
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -749,7 +750,7 @@ fun DockStylePickerCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DockStylePreviewOption(
-                    title = "Сегменты",
+                    title = if (hasNativeDock) "Панель iPhone" else "Сегменты",
                     selected = dockStyle == "CONNECTED",
                     isCapsule = false,
                     onClick = {

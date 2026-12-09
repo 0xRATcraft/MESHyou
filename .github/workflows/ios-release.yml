@@ -34,6 +34,19 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Locate Xcode with the iOS 26 SDK
+        id: swift-xcode
+        run: |
+          for xcode in /Applications/Xcode_26*.app; do
+            developer_dir="$xcode/Contents/Developer"
+            if DEVELOPER_DIR="$developer_dir" xcrun --sdk iphoneos --show-sdk-version | grep -Eq '^26\.'; then
+              echo "developer_dir=$developer_dir" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'Xcode with the iOS 26 SDK is required for Liquid Glass.' >&2
+          exit 1
+
       - name: Build ComposeApp Framework (iosArm64)
         run: |
           BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
@@ -51,6 +64,8 @@ jobs:
 
       - name: Archive unsigned iOS App
         working-directory: iosApp
+        env:
+          DEVELOPER_DIR: ${{ steps.swift-xcode.outputs.developer_dir }}
         run: |
           xcodebuild archive \
             -project MeshExpressive.xcodeproj \

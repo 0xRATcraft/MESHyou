@@ -100,6 +100,8 @@ fun SettingsScreen(
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
     val notifyConfig by viewModel.marksNotifyConfig.collectAsState()
     val dockStyle by viewModel.dockStyle.collectAsState()
+    val liquidGlass by viewModel.liquidGlass.collectAsState()
+    val supportsLiquidGlass = ru.mesh.expressive.ui.components.LocalNativeDock.current?.supportsLiquidGlass == true
     val dockRightAction by viewModel.dockRightAction.collectAsState()
     val menuStyle by viewModel.menuStyle.collectAsState()
     val searchPlacement by viewModel.searchPlacement.collectAsState()
@@ -701,6 +703,16 @@ fun SettingsScreen(
                         menuStyle = menuStyle,
                         onSelectMenuStyle = { viewModel.setMenuStyle(it) }
                     )
+                    if (supportsLiquidGlass && dockStyle == "CONNECTED") {
+                        Spacer(Modifier.height(12.dp))
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.ViewWeek,
+                            title = "Liquid Glass",
+                            subtitle = "Стеклянное оформление панели iPhone",
+                            isChecked = liquidGlass,
+                            onCheckedChange = viewModel::setLiquidGlass
+                        )
+                    }
                 }
                 ExpressiveSegmentedCard(index = 1, count = 5) {
                     SettingsActionRow(

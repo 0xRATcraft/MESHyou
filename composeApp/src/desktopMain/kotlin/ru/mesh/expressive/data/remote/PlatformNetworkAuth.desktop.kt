@@ -91,6 +91,8 @@ actual suspend fun openBrowserUrl(url: String): Result<Unit> = withContext(Dispa
     }
 }
 
+actual fun cancelBrowserUrl() = Unit
+
 actual fun getPlatformCacheDir(): String {
     val dir = File(System.getProperty("user.home"), ".cache/mesh-expressive")
     if (!dir.exists()) dir.mkdirs()
