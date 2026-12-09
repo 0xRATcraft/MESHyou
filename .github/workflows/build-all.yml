@@ -153,7 +153,7 @@ jobs:
 
       - name: Build MSI, EXE and app image
         shell: pwsh
-        run: ./gradlew :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true --no-daemon --stacktrace
+        run: .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true --no-daemon --stacktrace
 
       - name: Collect artifacts
         id: collect
