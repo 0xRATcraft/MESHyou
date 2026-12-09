@@ -14,8 +14,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ru.ratcraft.meshyou.ui.platform.initAndroidPlatform(applicationContext)
+        handleDeepLink(intent)
         handleIntentExtras(intent)
-        runCatching { ru.ratcraft.meshyou.ui.screens.initAndroidWidgetsSection(applicationContext) }
         setContent {
             App()
         }
@@ -28,7 +29,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
         handleIntentExtras(intent)
+    }
+
+    /**
+     * Возврат из браузера после входа: mos.ru / ЕСИА / регион перенаправляют в
+     * dnevnik-mes://, dnevnik-myschool://, diary-po:// или gosuslugi-school://.
+     * Редирект отправляется в [OAuthRedirectBus], откуда его забирает ViewModel
+     * и обменивает code на токен.
+     */
+    private fun handleDeepLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        val isAuthHost = uri.host == "authRegionRedirect" ||
+            uri.host == "oauth2redirect" ||
+            uri.host == "oauth2redirect-region" ||
+            uri.host == "delegatedauth"
+        if (!isAuthHost) return
+        intent.data = null
+        runCatching {
+            ru.ratcraft.meshyou.data.remote.OAuthRedirectBus.emit(uri.toString())
+        }
     }
 
     /**

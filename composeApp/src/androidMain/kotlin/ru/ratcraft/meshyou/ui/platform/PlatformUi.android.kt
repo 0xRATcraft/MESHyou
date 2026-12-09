@@ -17,12 +17,27 @@ import androidx.compose.ui.platform.LocalContext
 
 private var appContextRef: Context? = null
 
+/**
+ * Единая инициализация Android-контекста для всех platform-холдеров.
+ *
+ * Вызывается из MainActivity.onCreate() до setContent(), поэтому к моменту
+ * первого нажатия «Войти» контекст уже доступен. Без этого openBrowserUrl()
+ * падал с «Android Context не инициализирован».
+ */
+fun initAndroidPlatform(context: Context) {
+    val app = context.applicationContext
+    appContextRef = app
+    ru.ratcraft.meshyou.data.remote.AndroidPlatformHolder.appContext = app
+    ru.ratcraft.meshyou.util.initAndroidPlatformUtils(app)
+    initAndroidFileOps(app)
+    runCatching { ru.ratcraft.meshyou.ui.screens.initAndroidWidgetsSection(app) }
+}
+
 @Composable
 actual fun InitPlatformUi() {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(context) {
-        appContextRef = context
-        initAndroidFileOps(context)
+        initAndroidPlatform(context)
     }
 }
 

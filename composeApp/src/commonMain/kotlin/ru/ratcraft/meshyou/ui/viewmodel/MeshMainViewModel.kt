@@ -992,6 +992,11 @@ class MeshMainViewModel(
             }
         }
         viewModelScope.launch {
+            OAuthRedirectBus.consumePending()?.let { pending ->
+                handleAuthDeepLink(pending)
+            }
+        }
+        viewModelScope.launch {
             repository.unauthorizedEvent.collect {
                 val now = Clock.System.now().toEpochMilliseconds()
                 if (now - lastAutoRefreshSuccessMs < 60_000L) {

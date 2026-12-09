@@ -73,8 +73,24 @@ object OAuthRedirectBus {
     private val _redirects = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val redirects: SharedFlow<String> = _redirects.asSharedFlow()
 
+    private var pendingRedirect: String? = null
+
     fun emit(redirectUrl: String) {
-        _redirects.tryEmit(redirectUrl)
+        if (_redirects.subscriptionCount.value > 0) {
+            _redirects.tryEmit(redirectUrl)
+        } else {
+            pendingRedirect = redirectUrl
+        }
+    }
+
+    /**
+     * Забирает редирект, пришедший до создания ViewModel (холодный старт по deep link),
+     * и очищает слот, чтобы один и тот же код не обменивался на токен дважды.
+     */
+    fun consumePending(): String? {
+        val value = pendingRedirect
+        pendingRedirect = null
+        return value
     }
 }
 

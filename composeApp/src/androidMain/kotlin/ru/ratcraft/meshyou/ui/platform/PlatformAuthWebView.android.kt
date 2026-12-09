@@ -77,7 +77,11 @@ actual fun PlatformAuthWebView(
                             request: WebResourceRequest?
                         ): Boolean {
                             val reqUri = request?.url ?: return false
-                            if (reqUri.scheme == "dnevnik-mes" || reqUri.scheme == "diary-po" || reqUri.scheme == "gosuslugi-school") {
+                            val isAuthDeepLink = reqUri.host == "authRegionRedirect" ||
+                                reqUri.host == "oauth2redirect" ||
+                                reqUri.host == "oauth2redirect-region" ||
+                                reqUri.host == "delegatedauth"
+                            if (isAuthDeepLink) {
                                 onDeepLinkCaptured(reqUri.toString())
                                 return true
                             }

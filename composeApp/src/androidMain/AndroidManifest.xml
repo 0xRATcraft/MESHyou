@@ -14,8 +14,32 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
-            android:exported="false"
-            android:launchMode="singleTask" />
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dnevnik-mes" android:host="oauth2redirect" />
+                <data android:scheme="dnevnik-mes" android:host="oauth2redirect-region" />
+                <data android:scheme="dnevnik-myschool" android:host="oauth2redirect-region" />
+                <data android:scheme="diary-po" android:host="oauth2redirect" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dnevnik-mes" android:host="authRegionRedirect" />
+                <data android:scheme="dnevnik-myschool" android:host="authRegionRedirect" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gosuslugi-school" android:host="delegatedauth" />
+            </intent-filter>
+        </activity>
 
         <activity-alias
             android:name=".MainActivityAliasDefault"
