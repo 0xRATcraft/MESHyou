@@ -159,13 +159,14 @@ fun SettingsScreen(
         }
     }
 
-    val settingsTabs = remember {
+    val settingsTabs: List<Pair<String, String>> = remember {
         listOf(
             "GENERAL" to "Общее",
             "APPEARANCE" to "Вид",
             "STUDY" to "Учёба",
             "AI" to "ИИ",
-            "NOTIFICATIONS" to "Уведомления"
+            "NOTIFICATIONS" to "Уведомления",
+            "WIDGETS" to "Виджеты"
         )
     }
     var selectedSettingsTab by remember { mutableStateOf(settingsTabs.first()) }
@@ -1149,6 +1150,10 @@ fun SettingsScreen(
             )
         } // end AI
 
+        if (selectedSettingsTab.first == "WIDGETS") {
+            widgetsSettingsSection(viewModel.sessionManager)
+        } // end WIDGETS
+
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
         item {
@@ -2009,7 +2014,7 @@ private fun SnowSliderRow(
 }
 
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -2056,7 +2061,7 @@ private fun SettingsToggleRow(
 }
 
 @Composable
-private fun SettingsActionRow(
+internal fun SettingsActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,

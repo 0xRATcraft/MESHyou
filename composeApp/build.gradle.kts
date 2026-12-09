@@ -40,6 +40,10 @@ kotlin {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.glance.appwidget)
+            implementation(libs.androidx.glance.material3)
+            implementation(libs.androidx.work.runtime.ktx)
         }
 
         commonMain.dependencies {
@@ -77,6 +81,10 @@ kotlin {
 
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
+        }
+
+        commonTest.dependencies {
+            implementation(kotlin("test"))
         }
     }
 }
@@ -134,7 +142,7 @@ compose.desktop {
             targetFormats(*formats.toTypedArray())
             packageName = "MeshExpressive"
             packageVersion = "2.9.7"
-            description = "Дневник МЭШ Expressive"
+            description = "Mesh Expressive Diary"
             vendor = "Mesh Expressive"
 
             linux {
