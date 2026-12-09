@@ -150,6 +150,11 @@ compose.desktop {
 
             linux {
                 packageName = "meshyou"
+                debMaintainer = "RATcraft <ratcraft@internet.ru>"
+                appCategory = "Education"
+                appRelease = "1"
+                menuGroup = "MESHyou"
+                iconFile.set(project.file("src/desktopMain/resources/icon.png"))
             }
             windows {
                 menuGroup = "MESHyou"
@@ -173,7 +178,7 @@ if (System.getProperty("os.name").lowercase().contains("linux")) {
             doLast {
                 val binariesDir = layout.buildDirectory.dir("compose/binaries").get().asFile
                 binariesDir.walkTopDown()
-                    .filter { it.isFile && it.name == "MeshExpressive" && it.parentFile?.name == "bin" }
+                    .filter { it.isFile && (it.name == "MESHyou" || it.name == "meshyou") && it.parentFile?.name == "bin" }
                     .forEach { launcher ->
                         val appRoot = launcher.parentFile.parentFile
                         val appLibDir = File(appRoot, "lib/app")
@@ -203,7 +208,7 @@ if (System.getProperty("os.name").lowercase().contains("linux")) {
                                   -Dsun.awt.noerasebackground=true \
                                   -Dskiko.vsync.enabled=false \
                                   -cp "${'$'}APP_ROOT/lib/app/*" \
-                                  ru.mesh.expressive.MainKt "${'$'}@"
+                                  ru.ratcraft.meshyou.MainKt "${'$'}@"
                                 """.trimIndent() + "\n"
                             )
                             launcher.setExecutable(true, false)

@@ -13,6 +13,7 @@ MESHyou («МЭШyou») — Kotlin Multiplatform + Compose Multiplatform при�
 | Android   | `composeApp/src/androidMain` | APK (debug/release) |
 | iOS       | `composeApp/src/iosMain` + `iosApp/` (XcodeGen) | unsigned IPA |
 | Windows   | `composeApp/src/desktopMain` | MSI / EXE |
+| Linux     | `composeApp/src/desktopMain` | DEB / AppImage |
 | macOS     | `composeApp/src/desktopMain` | DMG |
 
 ## Стек
@@ -73,6 +74,9 @@ iosApp/                                        # Swift-обёртка, project.y
 ./gradlew :composeApp:packageMsi      # или packageExe
 # Desktop-пакет (macOS)
 ./gradlew :composeApp:packageDmg
+
+# Desktop-пакет (Linux)
+./gradlew :composeApp:packageDeb :composeApp:packageAppImage
 
 # iOS framework (на macOS)
 ./gradlew :composeApp:linkDebugFrameworkIosArm64
