@@ -31,6 +31,15 @@ class GosuslugiAuthManager(
     private val sessionManager: SessionManager,
     private val httpClient: HttpClient = createConfiguredHttpClient()
 ) {
+    private data class RedirectAttempt(
+        val state: String,
+        val codeVerifier: String?,
+        val clientSecret: String?,
+        val timeMarker: String?,
+        val deviceId: String,
+        val entToken: String
+    )
+
     companion object {
         const val CLIENT_ID = "PGU"
         const val REDIRECT_URI = "gosuslugi-school://delegatedauth"
@@ -111,7 +120,7 @@ class GosuslugiAuthManager(
         @SerialName("accessToken") val accessToken: String? = null
     )
 
-    suspend fun buildAuthUrl(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun buildAuthUrl(attemptGeneration: Long? = null): Result<String> = withContext(Dispatchers.IO) {
         try {
             val deviceId = withContext(Dispatchers.Main) {
                 sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
@@ -165,6 +174,9 @@ class GosuslugiAuthManager(
 
             // Serialize attempt persistence with cancellation and reset in the ViewModel.
             withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
                 sessionManager.epguEntToken = entToken
                 sessionManager.epguClientSecret = signData.secret
                 sessionManager.epguTimeMarker = signData.time
@@ -179,25 +191,48 @@ class GosuslugiAuthManager(
         }
     }
 
-    suspend fun startAuthFlow(): Result<Unit> {
-        val authUrl = buildAuthUrl().getOrElse { return Result.failure(it) }
+    suspend fun startAuthFlow(attemptGeneration: Long? = null): Result<Unit> {
+        val authUrl = buildAuthUrl(attemptGeneration).getOrElse { return Result.failure(it) }
         return openBrowserUrl(authUrl)
     }
 
-    suspend fun handleAuthRedirect(uriString: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun handleAuthRedirect(
+        uriString: String,
+        attemptGeneration: Long? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val uri = ParsedUrl.parse(uriString)
             val state = uri.getQueryParameter("state")?.takeIf { it.isNotBlank() }
-            val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
-            if (savedState == null || state == null || savedState != state) {
+            val attempt = withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
+                if (savedState == null || state == null || savedState != state) {
+                    null
+                } else {
+                    val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
+                        ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+                    val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
+                        ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
+                    RedirectAttempt(
+                        state = savedState,
+                        codeVerifier = sessionManager.oauthCodeVerifier,
+                        clientSecret = sessionManager.epguClientSecret,
+                        timeMarker = sessionManager.epguTimeMarker,
+                        deviceId = deviceId,
+                        entToken = entToken
+                    ).also {
+                        sessionManager.oauthState = null
+                        sessionManager.oauthCodeVerifier = null
+                    }
+                }
+            }
+            if (attempt == null) {
                 return@withContext Result.failure(
                     IllegalStateException("Несовпадение параметра state (CSRF защита)")
                 )
             }
-
-            val savedVerifier = sessionManager.oauthCodeVerifier
-            sessionManager.oauthState = null
-            sessionManager.oauthCodeVerifier = null
 
             val callbackError = uri.getQueryParameter("error")
             if (!callbackError.isNullOrBlank()) {
@@ -212,16 +247,14 @@ class GosuslugiAuthManager(
                 ?: return@withContext Result.failure(
                     IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата")
                 )
-            val codeVerifier = savedVerifier?.takeIf { it.isNotBlank() }
+            val codeVerifier = attempt.codeVerifier?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
-            val clientSecret = sessionManager.epguClientSecret
+            val clientSecret = attempt.clientSecret
                 ?: return@withContext Result.failure(IllegalStateException("Параметр client_secret отсутствует в сессии"))
-            val timeMarker = sessionManager.epguTimeMarker
+            val timeMarker = attempt.timeMarker
                 ?: return@withContext Result.failure(IllegalStateException("Параметр timestamp отсутствует в сессии"))
-            val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
-                ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
-            val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
-                ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
+            val deviceId = attempt.deviceId
+            val entToken = attempt.entToken
 
             val vendor = "Android"
             val modelName = getDeviceModelName()
@@ -232,7 +265,7 @@ class GosuslugiAuthManager(
                     append("client_id", CLIENT_ID)
                     append("client_secret", clientSecret)
                     append("scope", SCOPE)
-                    append("state", state)
+                    append("state", attempt.state)
                     append("timestamp", timeMarker)
                     append("instanceId", entToken)
                     append("redirect_uri", TOKEN_REDIRECT_URI)
@@ -287,14 +320,21 @@ class GosuslugiAuthManager(
             val effectiveAccessToken = sessionResp.accessToken?.takeIf { it.isNotBlank() }
                 ?: esiaTokens.accessToken
 
-            sessionManager.epguUserId = oid
-            sessionManager.epguSessionId = sessionId
-            sessionManager.epguAccessToken = effectiveAccessToken
-            sessionManager.epguRefreshToken = esiaTokens.refreshToken
-            sessionManager.epguRefreshState = state
-            sessionManager.authToken = effectiveAccessToken
+            withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                sessionManager.epguUserId = oid
+                sessionManager.epguSessionId = sessionId
+                sessionManager.epguAccessToken = effectiveAccessToken
+                sessionManager.epguRefreshToken = esiaTokens.refreshToken
+                sessionManager.epguRefreshState = attempt.state
+                sessionManager.authToken = effectiveAccessToken
+            }
 
             Result.success(effectiveAccessToken)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -241,7 +241,10 @@ class OAuthManager(
         }
     }
 
-    suspend fun buildAuthUrl(useEsia: Boolean = true): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun buildAuthUrl(
+        useEsia: Boolean = true,
+        attemptGeneration: Long? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val region = sessionManager.getActiveRegion()
             val state = Uuid.random().toString()
@@ -268,6 +271,9 @@ class OAuthManager(
             }
             // Serialize attempt persistence with cancellation and reset in the ViewModel.
             withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
                 sessionManager.oauthCodeVerifier = codeVerifier
                 sessionManager.oauthState = state
             }
@@ -292,26 +298,43 @@ class OAuthManager(
         desktopServerHandle = null
     }
 
-    suspend fun startAuthFlow(useEsia: Boolean = true): Result<Unit> {
-        val authUrl = buildAuthUrl(useEsia).getOrElse { return Result.failure(it) }
+    suspend fun startAuthFlow(
+        useEsia: Boolean = true,
+        attemptGeneration: Long? = null
+    ): Result<Unit> {
+        val authUrl = buildAuthUrl(useEsia, attemptGeneration).getOrElse { return Result.failure(it) }
         ensureDesktopCallbackServer()
         return openBrowserUrl(authUrl)
     }
 
-    suspend fun handleAuthRedirect(uriString: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun handleAuthRedirect(
+        uriString: String,
+        attemptGeneration: Long? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val uri = ParsedUrl.parse(uriString)
             RegionDiagnosticsLog.log("OAUTH", "step=1/3 redirect received: ${uri.scheme}://${uri.host}")
             val state = uri.getQueryParameter("state")?.takeIf { it.isNotBlank() }
-            val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
-            if (savedState == null || state == null || savedState != state) {
+            val attempt = withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
+                if (savedState == null || state == null || savedState != state) {
+                    null
+                } else {
+                    val codeVerifier = sessionManager.oauthCodeVerifier
+                    sessionManager.oauthState = null
+                    sessionManager.oauthCodeVerifier = null
+                    savedState to codeVerifier
+                }
+            }
+            if (attempt == null) {
                 RegionDiagnosticsLog.log("OAUTH_REDIRECT", "State mismatch")
                 return@withContext Result.failure(IllegalStateException("Несовпадение параметра state (CSRF защита)"))
             }
 
-            val codeVerifier = sessionManager.oauthCodeVerifier
-            sessionManager.oauthState = null
-            sessionManager.oauthCodeVerifier = null
+            val (attemptState, codeVerifier) = attempt
 
             val callbackError = uri.getQueryParameter("error")
             if (!callbackError.isNullOrBlank()) {
@@ -334,7 +357,7 @@ class OAuthManager(
 
             if (isRegionalRedirect) {
                 val tokenUrl = "${region.apiSchoolUrl.trimEnd('/')}/v3/auth/token" +
-                    "?code=${urlEncodeUtf8(code)}&state=${urlEncodeUtf8(state)}"
+                    "?code=${urlEncodeUtf8(code)}&state=${urlEncodeUtf8(attemptState)}"
 
                 val resp = httpClient.get(tokenUrl)
                 val respBody = resp.bodyAsText()
@@ -349,13 +372,18 @@ class OAuthManager(
                     return@withContext Result.failure(IllegalStateException("Сервер региона не вернул токен: $respBody"))
                 }
 
-                sessionManager.clearSessionIdentity(clearProfileId = true)
-                sessionManager.mosAccessToken = null
-                sessionManager.mosRefreshToken = null
-                sessionManager.meshRefreshToken = meshRefreshToken?.takeIf { it.isNotBlank() }
-                sessionManager.authToken = meshToken
-                if (!meshProfileId.isNullOrBlank()) {
-                    sessionManager.profileId = meshProfileId
+                withContext(Dispatchers.Main) {
+                    if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                        throw CancellationException("OAuth attempt superseded")
+                    }
+                    sessionManager.clearSessionIdentity(clearProfileId = true)
+                    sessionManager.mosAccessToken = null
+                    sessionManager.mosRefreshToken = null
+                    sessionManager.meshRefreshToken = meshRefreshToken?.takeIf { it.isNotBlank() }
+                    sessionManager.authToken = meshToken
+                    if (!meshProfileId.isNullOrBlank()) {
+                        sessionManager.profileId = meshProfileId
+                    }
                 }
                 return@withContext Result.success(meshToken)
             }
@@ -444,14 +472,19 @@ class OAuthManager(
                 return@withContext Result.failure(IllegalStateException("Сервер не вернул токен МЭШ: $meshRespJson"))
             }
 
-            sessionManager.clearSessionIdentity(clearProfileId = true)
-            sessionManager.oauthClientScopeIsCollege = isCollege
-            sessionManager.mosAccessToken = mosTokens.accessToken
-            sessionManager.mosRefreshToken = mosTokens.refreshToken
-            sessionManager.meshRefreshToken = meshRefreshToken?.takeIf { it.isNotBlank() }
-            sessionManager.authToken = meshToken
-            if (!meshProfileId.isNullOrBlank()) {
-                sessionManager.profileId = meshProfileId
+            withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                sessionManager.clearSessionIdentity(clearProfileId = true)
+                sessionManager.oauthClientScopeIsCollege = isCollege
+                sessionManager.mosAccessToken = mosTokens.accessToken
+                sessionManager.mosRefreshToken = mosTokens.refreshToken
+                sessionManager.meshRefreshToken = meshRefreshToken?.takeIf { it.isNotBlank() }
+                sessionManager.authToken = meshToken
+                if (!meshProfileId.isNullOrBlank()) {
+                    sessionManager.profileId = meshProfileId
+                }
             }
             RegionDiagnosticsLog.log(
                 "OAUTH_OK",
@@ -459,6 +492,8 @@ class OAuthManager(
             )
 
             Result.success(meshToken)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             RegionDiagnosticsLog.log("OAUTH_ERR", "handleAuthRedirect failed: ${e::class.simpleName}: ${e.message}")
             Result.failure(e)

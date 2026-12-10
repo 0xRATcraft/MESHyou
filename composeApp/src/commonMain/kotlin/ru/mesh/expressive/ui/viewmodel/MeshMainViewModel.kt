@@ -827,11 +827,12 @@ class MeshMainViewModel(
 
     private var oauthJob: Job? = null
     private var oauthCallbackConsumed = false
-    private var oauthRequestGeneration = 0L
+    private var oauthRequestGeneration = sessionManager.oauthAttemptGeneration
 
     private fun cancelOAuthRequest(clearAttempt: Boolean = true): Long {
         oauthRequestGeneration += 1
         val generation = oauthRequestGeneration
+        sessionManager.oauthAttemptGeneration = generation
         oauthJob?.cancel()
         oauthJob = null
         if (clearAttempt) {
@@ -849,9 +850,9 @@ class MeshMainViewModel(
         _authWebViewUrl.value = null
         oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.buildAuthUrl()
+                gosuslugiAuthManager.buildAuthUrl(attemptGeneration = generation)
             } else {
-                oauthManager.buildAuthUrl(useEsia = useEsia)
+                oauthManager.buildAuthUrl(useEsia = useEsia, attemptGeneration = generation)
             }
             if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
@@ -870,9 +871,9 @@ class MeshMainViewModel(
         _authWebViewUrl.value = null
         oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.startAuthFlow()
+                gosuslugiAuthManager.startAuthFlow(attemptGeneration = generation)
             } else {
-                oauthManager.startAuthFlow(useEsia = useEsia)
+                oauthManager.startAuthFlow(useEsia = useEsia, attemptGeneration = generation)
             }
             if (generation != oauthRequestGeneration) return@launch
             if (res.isFailure) {
@@ -892,9 +893,9 @@ class MeshMainViewModel(
         _oAuthError.value = null
         oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider || uriString.startsWith("gosuslugi-school://")) {
-                gosuslugiAuthManager.handleAuthRedirect(uriString)
+                gosuslugiAuthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             } else {
-                oauthManager.handleAuthRedirect(uriString)
+                oauthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             }
             if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false

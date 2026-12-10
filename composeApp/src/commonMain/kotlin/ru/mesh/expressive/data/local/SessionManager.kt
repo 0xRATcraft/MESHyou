@@ -176,6 +176,10 @@ class SessionManager(
             else settings.putString("oauth_state", value)
         }
 
+    var oauthAttemptGeneration: Long
+        get() = settings.getLong("oauth_attempt_generation", 0L)
+        set(value) = settings.putLong("oauth_attempt_generation", value)
+
     var mosAccessToken: String?
         get() = settings.getStringOrNull("mos_access_token")
         set(value) {
