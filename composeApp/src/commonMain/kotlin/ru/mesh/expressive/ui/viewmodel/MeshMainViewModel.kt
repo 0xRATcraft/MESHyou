@@ -806,9 +806,10 @@ class MeshMainViewModel(
         val prevRgn = sessionManager.selectedRegionId
         val prevCustomUrl = sessionManager.customRegionUrl
         val customRegionUrlChanged = rgn == RegionRegistry.REGION_CUSTOM &&
-            customUrl != null && customUrl != prevCustomUrl
+            customUrl != null &&
+            RegionRegistry.normalizeBaseUrl(customUrl) != RegionRegistry.normalizeBaseUrl(prevCustomUrl)
         if (prevRgn != rgn || customRegionUrlChanged) {
-            cancelOAuthRequest()
+            resetOAuthState()
         }
         if (customUrl != null) {
             sessionManager.customRegionUrl = customUrl
