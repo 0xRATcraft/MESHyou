@@ -34,6 +34,9 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Run shared Kotlin regression tests
+        run: ./gradlew :composeApp:desktopTest --no-daemon
+
       - name: Locate Xcode with the iOS 26 SDK
         id: swift-xcode
         run: |

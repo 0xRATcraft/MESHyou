@@ -40,6 +40,7 @@ import ru.mesh.expressive.data.model.MarkItem
 import ru.mesh.expressive.data.model.StudyPeriodOption
 import ru.mesh.expressive.data.model.SubjectPeriodInfo
 import ru.mesh.expressive.data.model.SubjectSummary
+import ru.mesh.expressive.util.MarkHistoryOrdering
 import ru.mesh.expressive.ui.components.ExpressiveChipSegmentedToggle
 import ru.mesh.expressive.ui.components.ExpressiveMarkPlaque
 import ru.mesh.expressive.ui.components.ExpressivePullToRefreshBox
@@ -423,40 +424,53 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     )
                 }
 
-                // 3. Mode Header with Segmented Selector (Предметы / Даты)
+                // 3. Keep the view switch on its own line so it remains visible on narrow phones.
                 item(key = "mode_header") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Оценки",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
-                                    viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
-                                    else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Оценки",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = when {
+                                        activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
+                                        viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
+                                        else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Expressive Chip Segmented Selector (Чипсины)
                         ExpressiveChipSegmentedToggle(
                             items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
                             selectedItem = viewMode,
                             onItemSelected = { viewModel.setMarksViewMode(it) },
-                            label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
-                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } }
+                            modifier = Modifier.align(Alignment.End),
+                            label = {
+                                when (it) {
+                                    MarksViewMode.BY_SUBJECT -> "Предметы"
+                                    MarksViewMode.BY_DATE -> "Даты"
+                                }
+                            },
+                            icon = {
+                                when (it) {
+                                    MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject
+                                    MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth
+                                }
+                            }
                         )
                     }
                 }
@@ -1222,10 +1236,7 @@ fun SubjectMarksCard(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val sortedSubjectMarks = remember(subjectSummary.marks) {
-                            subjectSummary.marks.sortedWith(
-                                compareByDescending<MarkItem> { it.isPoint || !it.pointDate.isNullOrBlank() || it.rawValue.endsWith(".") }
-                                    .thenByDescending { it.createdAt ?: it.date }
-                            )
+                            MarkHistoryOrdering.newestFirst(subjectSummary.marks)
                         }
                         sortedSubjectMarks.forEach { mark ->
                             Row(
