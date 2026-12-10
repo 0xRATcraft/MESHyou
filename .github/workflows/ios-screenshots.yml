@@ -90,32 +90,45 @@ jobs:
           APP=iosApp/build/dd/Build/Products/Debug-iphonesimulator/MeshExpressive.app
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           DEVICES=$(xcrun simctl list devices available -j)
-          UDID=$(echo "$DEVICES" | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone 1[67] Pro$"))][0].udid // empty')
-          if [ -z "$UDID" ]; then
-            UDID=$(echo "$DEVICES" | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))][0].udid // empty')
-          fi
-          if [ -z "$UDID" ]; then
+          pick() {
+            echo "$DEVICES" | jq -r --arg re "$1" \
+              '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test($re))][0].udid // empty'
+          }
+          # Small screen, standard Pro, largest screen; fall back to any iPhone.
+          CANDIDATES="$(pick '^iPhone (16e|SE)') $(pick '^iPhone 1[67] Pro$') $(pick '^iPhone 1[67] Pro Max$')"
+          UDIDS=$(echo $CANDIDATES | tr ' ' '\n' | awk 'NF && !seen[$0]++')
+          if [ -z "$UDIDS" ]; then UDIDS=$(pick '^iPhone'); fi
+          if [ -z "$UDIDS" ]; then
             echo "No iOS 26 iPhone simulator found" >&2
             echo "$DEVICES" | jq -r '.devices | keys[]' >&2
             exit 1
           fi
-          NAME=$(echo "$DEVICES" | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].name')
-          echo "Simulator: $NAME ($UDID)"
           mkdir -p screenshots
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
-          xcrun simctl install "$UDID" "$APP"
-          for mode in light dark; do
-            xcrun simctl ui "$UDID" appearance "$mode"
-            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-            xcrun simctl launch "$UDID" "$BUNDLE_ID"
-            sleep 25
-            xcrun simctl io "$UDID" screenshot "screenshots/01-start-$mode.png"
+          shot() { # udid slug appearance content_size contrast
+            xcrun simctl ui "$1" appearance "$3"
+            xcrun simctl ui "$1" content_size "$4" || true
+            xcrun simctl ui "$1" increase_contrast "$5" || true
+            xcrun simctl terminate "$1" "$BUNDLE_ID" 2>/dev/null || true
+            xcrun simctl launch "$1" "$BUNDLE_ID"
+            sleep 20
+            xcrun simctl io "$1" screenshot "screenshots/$2-$6.png"
+          }
+          for UDID in $UDIDS; do
+            NAME=$(echo "$DEVICES" | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].name')
+            SLUG=$(echo "$NAME" | tr ' ()' '-__' | tr -s '-')
+            echo "Simulator: $NAME ($UDID)" | tee -a screenshots/devices.txt
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+            xcrun simctl install "$UDID" "$APP"
+            shot "$UDID" "$SLUG" light large disabled 01-light
+            shot "$UDID" "$SLUG" dark large disabled 02-dark
+            shot "$UDID" "$SLUG" dark extra-extra-extra-large disabled 03-dark-big-text
+            shot "$UDID" "$SLUG" light large enabled 04-light-high-contrast
+            xcrun simctl spawn "$UDID" log show --last 5m --style compact \
+              --predicate "process == \"MeshExpressive\"" > "screenshots/$SLUG-app-log.txt" 2>&1 || true
+            xcrun simctl shutdown "$UDID" || true
           done
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact \
-            --predicate "process == \"MeshExpressive\"" > screenshots/app-log.txt 2>&1 || true
-          echo "$NAME" > screenshots/device.txt
           ls -la screenshots
 
       - name: Upload screenshots
