@@ -33,4 +33,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run regression tests and compile shared Kotlin
-        run: .\gradlew.bat :composeApp:desktopTest :composeApp:compileKotlinDesktop --no-daemon --console=plain
+        run: |
+          & "$env:JAVA_HOME\bin\java.exe" `
+            -classpath "gradle/wrapper/gradle-wrapper.jar" `
+            org.gradle.wrapper.GradleWrapperMain `
+            :composeApp:desktopTest :composeApp:compileKotlinDesktop `
+            --no-daemon --console=plain
