@@ -17,6 +17,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSUUID
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.closeFile
 import platform.Foundation.create
@@ -92,7 +93,7 @@ internal suspend fun openOAuthSession(url: String): Result<String> = withContext
     val presenter = iosOAuthPresenter
         ?: return@withContext Result.failure(IllegalStateException("Окно входа недоступно"))
     suspendCancellableCoroutine { continuation ->
-        val attemptId = kotlin.uuid.Uuid.random().toString()
+        val attemptId = NSUUID().UUIDString
         presenter.start(url, attemptId, object : IOSOAuthCompletion {
             override fun complete(redirectUrl: String?, errorMessage: String?) {
                 val result = if (redirectUrl != null) {
