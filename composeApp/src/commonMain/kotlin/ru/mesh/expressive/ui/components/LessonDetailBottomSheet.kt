@@ -1679,8 +1679,9 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     if (serverDistributions.isNotEmpty() || ranks.isEmpty()) emptyList()
                     else {
                         val counts = ranks.mapNotNull { r ->
-                            val m = if (r.lessonMark in 2..5) r.lessonMark else kotlin.math.round(r.averageMark).toInt()
-                            if (m in 2..5) m else null
+                            // Only real per-student marks for this work. The old fallback rounded the
+                            // student's average mark and presented it as a lesson mark (invented data).
+                            if (r.lessonMark in 2..5) r.lessonMark else null
                         }.groupingBy { it }.eachCount()
                         val total = counts.values.sum().coerceAtLeast(1)
                         counts.entries.sortedByDescending { it.key }.map { (markVal, cnt) ->
