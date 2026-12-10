@@ -12,15 +12,51 @@ final class NativeDockFactory: NSObject, @preconcurrency IOSDockFactory {
 
     @MainActor
     func makeDock() -> UIViewController {
-        let controller = UIHostingController(rootView: NativeDockView())
+        let controller = TransparentHostingController(rootView: NativeDockView())
         controller.view.backgroundColor = .clear
         return controller
     }
 
     @MainActor
     func updateDock(controller: UIViewController, state: IOSDockState, actions: IOSDockActions) {
-        guard let controller = controller as? UIHostingController<NativeDockView> else { return }
+        guard let controller = controller as? TransparentHostingController<NativeDockView> else { return }
+        // The dock must follow the APP theme, not the system one: with a dark app theme on a
+        // light system the Compose interop container drew a white box behind the dock.
+        controller.overrideUserInterfaceStyle = state.darkTheme ? .dark : .light
         controller.rootView = NativeDockView(state: state, actions: actions)
+        controller.clearBackgrounds()
+    }
+}
+
+/// Hosting controller that keeps itself and its plain UIKit wrappers transparent.
+final class TransparentHostingController<Content: View>: UIHostingController<Content> {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        clearBackgrounds()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        clearBackgrounds()
+    }
+
+    func clearBackgrounds() {
+        if #available(iOS 16.4, *) {
+            // Stop SwiftUI from extending the dock under the home indicator area.
+            safeAreaRegions = []
+        }
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.layer.backgroundColor = UIColor.clear.cgColor
+        // Only the two nearest wrappers, and only plain UIView (never Compose's own views).
+        var parent = view.superview
+        var depth = 0
+        while let current = parent, depth < 2, type(of: current) == UIView.self {
+            current.isOpaque = false
+            current.backgroundColor = .clear
+            parent = current.superview
+            depth += 1
+        }
     }
 }
 
