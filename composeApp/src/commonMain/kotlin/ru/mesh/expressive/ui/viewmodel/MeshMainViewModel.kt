@@ -804,6 +804,12 @@ class MeshMainViewModel(
 
     fun selectRegion(rgn: Int, customUrl: String? = sessionManager.customRegionUrl) {
         val prevRgn = sessionManager.selectedRegionId
+        val prevCustomUrl = sessionManager.customRegionUrl
+        val customRegionUrlChanged = rgn == RegionRegistry.REGION_CUSTOM &&
+            customUrl != null && customUrl != prevCustomUrl
+        if (prevRgn != rgn || customRegionUrlChanged) {
+            cancelOAuthRequest()
+        }
         if (customUrl != null) {
             sessionManager.customRegionUrl = customUrl
         }
