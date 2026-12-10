@@ -805,10 +805,12 @@ class MeshMainViewModel(
     fun selectRegion(rgn: Int, customUrl: String? = sessionManager.customRegionUrl) {
         val prevRgn = sessionManager.selectedRegionId
         val prevCustomUrl = sessionManager.customRegionUrl
+        val wasLoggedIn = sessionManager.isLoggedIn
         val customRegionUrlChanged = rgn == RegionRegistry.REGION_CUSTOM &&
             customUrl != null &&
             RegionRegistry.normalizeBaseUrl(customUrl) != RegionRegistry.normalizeBaseUrl(prevCustomUrl)
-        if (prevRgn != rgn || customRegionUrlChanged) {
+        val regionChanged = prevRgn != rgn || customRegionUrlChanged
+        if (regionChanged) {
             resetOAuthState()
         }
         if (customUrl != null) {
@@ -816,7 +818,7 @@ class MeshMainViewModel(
         }
         sessionManager.selectedRegionId = rgn
         _selectedRegion.value = sessionManager.getActiveRegion()
-        if (prevRgn != rgn && sessionManager.isLoggedIn) {
+        if (regionChanged && wasLoggedIn) {
             sessionManager.clearSessionIdentity(clearProfileId = true)
             sessionManager.clearCache()
             repository.loadCachedData()
