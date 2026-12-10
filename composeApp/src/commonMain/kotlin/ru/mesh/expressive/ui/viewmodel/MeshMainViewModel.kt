@@ -827,8 +827,11 @@ class MeshMainViewModel(
 
     private var oauthJob: Job? = null
     private var oauthCallbackConsumed = false
+    private var oauthRequestGeneration = 0L
 
-    private fun cancelOAuthRequest(clearAttempt: Boolean = true) {
+    private fun cancelOAuthRequest(clearAttempt: Boolean = true): Long {
+        oauthRequestGeneration += 1
+        val generation = oauthRequestGeneration
         oauthJob?.cancel()
         oauthJob = null
         if (clearAttempt) {
@@ -836,10 +839,11 @@ class MeshMainViewModel(
             sessionManager.oauthCodeVerifier = null
             oauthCallbackConsumed = false
         }
+        return generation
     }
 
     fun prepareAuthWebViewUrl(useEsia: Boolean = true) {
-        cancelOAuthRequest()
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
         _authWebViewUrl.value = null
@@ -849,6 +853,7 @@ class MeshMainViewModel(
             } else {
                 oauthManager.buildAuthUrl(useEsia = useEsia)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { uri ->
                 _authWebViewUrl.value = uri.toString()
@@ -859,7 +864,7 @@ class MeshMainViewModel(
     }
 
     fun startOAuthLogin(useEsia: Boolean = true) {
-        cancelOAuthRequest()
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
         _authWebViewUrl.value = null
@@ -869,6 +874,7 @@ class MeshMainViewModel(
             } else {
                 oauthManager.startAuthFlow(useEsia = useEsia)
             }
+            if (generation != oauthRequestGeneration) return@launch
             if (res.isFailure) {
                 _isOAuthLoading.value = false
                 _oAuthError.value = res.exceptionOrNull()?.message ?: "Не удалось открыть браузер для авторизации"
@@ -881,7 +887,7 @@ class MeshMainViewModel(
         val state = ParsedUrl.parse(uriString).getQueryParameter("state")
         if (state.isNullOrBlank() || state != sessionManager.oauthState) return false
         oauthCallbackConsumed = true
-        cancelOAuthRequest(clearAttempt = false)
+        val generation = cancelOAuthRequest(clearAttempt = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
         oauthJob = viewModelScope.launch {
@@ -890,6 +896,7 @@ class MeshMainViewModel(
             } else {
                 oauthManager.handleAuthRedirect(uriString)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { token ->
                 val safeToken = token.takeIf { it.isNotBlank() }
