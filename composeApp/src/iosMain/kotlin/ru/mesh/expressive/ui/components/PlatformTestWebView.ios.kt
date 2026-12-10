@@ -13,6 +13,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
+import kotlinx.cinterop.ObjCSignatureOverride
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPCookieDomain
 import platform.Foundation.NSHTTPCookieMaximumAge
@@ -21,15 +23,17 @@ import platform.Foundation.NSHTTPCookiePath
 import platform.Foundation.NSHTTPCookieSecure
 import platform.Foundation.NSHTTPCookieValue
 import platform.Foundation.NSError
-import platform.Foundation.NSObject
+import platform.darwin.NSObject
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.WebKit.WKHTTPCookieStore
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationDelegateProtocol
 import platform.WebKit.WKUserScript
-import platform.WebKit.WKUserScriptInjectionTimeAtDocumentStart
+import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
+import platform.WebKit.evaluateJavaScript
+import platform.WebKit.evaluateJavaScript
 
 @Composable
 actual fun rememberPlatformTestWebViewController(): PlatformTestWebViewController {
@@ -69,7 +73,7 @@ actual fun PlatformTestWebView(
     }
 
     LaunchedEffect(isDarkTheme, webViewRef) {
-        webViewRef?.evaluateJavaScript(buildThemeScript(isDarkTheme), null)
+        webViewRef?.evaluateJavaScript(javaScriptString = buildThemeScript(isDarkTheme), completionHandler = null)
     }
 
     key(
@@ -103,7 +107,7 @@ actual fun PlatformTestWebView(
                 webView.configuration.userContentController.addUserScript(
                     WKUserScript(
                         buildDocumentStartScript(allowedHosts, isDarkTheme),
-                        WKUserScriptInjectionTimeAtDocumentStart,
+                        WKUserScriptInjectionTime.WKUserScriptInjectionTime.WKUserScriptInjectionTimeAtDocumentStart,
                         true
                     )
                 )
@@ -300,21 +304,29 @@ private class MeshTestWebViewNavigationDelegate(
     private val onLoading: (Boolean) -> Unit,
     private val onError: (String?) -> Unit
 ) : NSObject(), WKNavigationDelegateProtocol {
+    @ObjCSignatureOverride
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didStartProvisionalNavigation: WKNavigation?) {
         onError(null)
         onLoading(true)
         onProgress(5)
     }
 
+    @ObjCSignatureOverride
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didCommitNavigation: WKNavigation?) {
         onProgress(60)
     }
 
+    @ObjCSignatureOverride
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFinishNavigation: WKNavigation?) {
         onLoading(false)
         onProgress(100)
     }
 
+    @ObjCSignatureOverride
+    @ObjCSignatureOverride
     override fun webView(
         webView: WKWebView,
         didFailProvisionalNavigation: WKNavigation?,
@@ -323,6 +335,8 @@ private class MeshTestWebViewNavigationDelegate(
         reportFailure(withError)
     }
 
+    @ObjCSignatureOverride
+    @ObjCSignatureOverride
     override fun webView(webView: WKWebView, didFailNavigation: WKNavigation?, withError: NSError) {
         reportFailure(withError)
     }

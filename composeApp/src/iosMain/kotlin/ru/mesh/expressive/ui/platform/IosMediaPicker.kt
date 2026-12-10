@@ -1,13 +1,13 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package ru.mesh.expressive.ui.platform
 
-import kotlinx.cinterop.ByteVar
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.reinterpret
-import kotlinx.cinterop.usePinned
 import platform.Foundation.NSData
 import platform.Foundation.NSUUID
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithContentsOfURL
+import platform.Foundation.writeToFile
 import platform.PhotosUI.PHPickerConfiguration
 import platform.PhotosUI.PHPickerFilter
 import platform.PhotosUI.PHPickerResult
@@ -15,17 +15,18 @@ import platform.PhotosUI.PHPickerViewController
 import platform.PhotosUI.PHPickerViewControllerDelegateProtocol
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
-import platform.UIKit.UIDocumentPickerModeImport
+import platform.UIKit.UIDocumentPickerMode
 import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerOriginalImage
-import platform.UIKit.UIImagePickerControllerSourceTypeCamera
+import platform.UIKit.UIImagePickerControllerSourceType
 import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
+import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
@@ -34,7 +35,7 @@ private val retainedPickerDelegates = mutableSetOf<Any>()
 private fun currentPresenter(): UIViewController? {
     val application = UIApplication.sharedApplication
     val window = application.keyWindow
-        ?: application.windows.firstOrNull { (it as? UIWindow)?.isKeyWindow == true } as? UIWindow
+        ?: application.windows.firstOrNull { (it as? UIWindow)?.isKeyWindow() == true } as? UIWindow
     var controller = window?.rootViewController ?: return null
     while (controller.presentedViewController != null) {
         controller = controller.presentedViewController!!
@@ -73,12 +74,6 @@ private fun copyPickedFile(url: NSURL, prefix: String): String? {
     return writeTemporaryData(data, prefix, extension)
 }
 
-internal fun NSData.toByteArrayOrNull(): ByteArray? {
-    val count = length.toInt()
-    if (count <= 0) return null
-    val source = bytes?.reinterpret<ByteVar>() ?: return null
-    return ByteArray(count) { index -> source[index] }
-}
 
 internal fun iosMimeTypeForExtension(extension: String): String = when (extension.lowercase()) {
     "jpg", "jpeg" -> "image/jpeg"
@@ -114,7 +109,7 @@ internal fun launchIosPhotoPicker(onPicked: (String?) -> Unit) {
 internal fun launchIosDocumentPicker(onPicked: (PickedFile?) -> Unit) {
     val picker = UIDocumentPickerViewController(
         documentTypes = listOf("public.item"),
-        inMode = UIDocumentPickerModeImport
+        inMode = UIDocumentPickerMode.UIDocumentPickerModeImport
     )
     picker.allowsMultipleSelection = false
     val delegate = DocumentPickerDelegate(onPicked)
@@ -123,13 +118,13 @@ internal fun launchIosDocumentPicker(onPicked: (PickedFile?) -> Unit) {
 }
 
 internal fun launchIosCamera(onCaptured: (String?) -> Unit) {
-    if (!UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceTypeCamera)) {
+    if (!UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)) {
         showPlatformToast("Камера недоступна на этом устройстве")
         onCaptured(null)
         return
     }
     val picker = UIImagePickerController()
-    picker.sourceType = UIImagePickerControllerSourceTypeCamera
+    picker.sourceType = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
     picker.mediaTypes = listOf("public.image")
     picker.allowsEditing = false
     val delegate = CameraPickerDelegate(onCaptured)
@@ -139,15 +134,13 @@ internal fun launchIosCamera(onCaptured: (String?) -> Unit) {
 
 internal fun createIosBrokenCameraJpegPath(): String? {
     val invalidJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x00, 0x00)
-    val data = invalidJpeg.usePinned { pinned ->
-        NSData.create(bytes = pinned.addressOf(0), length = invalidJpeg.size.toULong())
-    }
+    val data = invalidJpeg.toNSData()
     return writeTemporaryData(data, "BROKEN_IMG", "jpg")
 }
 
 private class PhotoPickerDelegate(
     private val onPicked: (String?) -> Unit
-) : platform.Foundation.NSObject(), PHPickerViewControllerDelegateProtocol {
+) : NSObject(), PHPickerViewControllerDelegateProtocol {
     override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
         val result = didFinishPicking.firstOrNull() as? PHPickerResult
         if (result == null) {
@@ -165,7 +158,7 @@ private class PhotoPickerDelegate(
 
 private class DocumentPickerDelegate(
     private val onPicked: (PickedFile?) -> Unit
-) : platform.Foundation.NSObject(), UIDocumentPickerDelegateProtocol {
+) : NSObject(), UIDocumentPickerDelegateProtocol {
     override fun documentPicker(
         controller: UIDocumentPickerViewController,
         didPickDocumentsAtURLs: List<*>
@@ -178,7 +171,7 @@ private class DocumentPickerDelegate(
             val copiedPath = copyPickedFile(selected, "PICKED_FILE")
             val copiedUrl = copiedPath?.let { NSURL.fileURLWithPath(it) }
             val data = copiedUrl?.let { NSData.dataWithContentsOfURL(it) }
-            val bytes = data?.toByteArrayOrNull()
+            val bytes = data?.toByteArray()?.takeIf { it.isNotEmpty() }
             if (bytes == null) null else PickedFile(
                 name = name,
                 bytes = bytes,
@@ -195,7 +188,7 @@ private class DocumentPickerDelegate(
 
 private class CameraPickerDelegate(
     private val onCaptured: (String?) -> Unit
-) : platform.Foundation.NSObject(),
+) : NSObject(),
     UIImagePickerControllerDelegateProtocol,
     UINavigationControllerDelegateProtocol {
     override fun imagePickerController(

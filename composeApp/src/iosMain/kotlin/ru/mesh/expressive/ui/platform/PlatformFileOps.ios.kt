@@ -7,6 +7,7 @@ import platform.Foundation.NSDate
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPCookieStorage
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.dispatch_async
