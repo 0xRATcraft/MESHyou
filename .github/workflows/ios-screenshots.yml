@@ -1,0 +1,127 @@
+name: iOS Simulator Screenshots
+
+# Builds the app for the iOS Simulator on a GitHub macOS runner, launches it on an
+# iPhone simulator and uploads screenshots (light + dark). No signing, no real data.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/ios-beta1-icon-and-mos-auth
+    paths:
+      - ".github/workflows/ios-screenshots.yml"
+      - "iosApp/**"
+      - "composeApp/src/commonMain/**"
+      - "composeApp/src/iosMain/**"
+
+concurrency:
+  group: ios-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Locate Xcode with the iOS 26 SDK
+        id: xcode
+        run: |
+          for xcode in /Applications/Xcode_26*.app; do
+            developer_dir="$xcode/Contents/Developer"
+            if DEVELOPER_DIR="$developer_dir" xcrun --sdk iphonesimulator --show-sdk-version | grep -Eq '^26\.'; then
+              echo "developer_dir=$developer_dir" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'Xcode with the iOS 26 simulator SDK is required.' >&2
+          exit 1
+
+      - name: Build ComposeApp Framework (iosX64, simulator)
+        run: |
+          BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
+            PLATFORM_NAME=iphonesimulator ARCHS=x86_64 ./gradlew \
+            :composeApp:linkDebugFrameworkIosX64 :composeApp:syncComposeResourcesForIos --no-daemon
+          # project.yml links this fixed path; put the simulator framework there.
+          mkdir -p composeApp/build/bin/iosArm64/releaseFramework
+          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          cp -R composeApp/build/bin/iosX64/debugFramework/ComposeApp.framework \
+            composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+
+      - name: Generate Xcode Project
+        working-directory: iosApp
+        run: xcodegen generate
+
+      - name: Build app for the simulator
+        working-directory: iosApp
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+        run: |
+          xcodebuild build \
+            -project MeshExpressive.xcodeproj \
+            -scheme MeshExpressive \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$PWD/build/dd" \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+          test -d build/dd/Build/Products/Debug-iphonesimulator/MeshExpressive.app
+
+      - name: Boot iPhone simulator and take screenshots
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+        run: |
+          set -euo pipefail
+          APP=iosApp/build/dd/Build/Products/Debug-iphonesimulator/MeshExpressive.app
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          DEVICES=$(xcrun simctl list devices available -j)
+          UDID=$(echo "$DEVICES" | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone 1[67] Pro$"))][0].udid // empty')
+          if [ -z "$UDID" ]; then
+            UDID=$(echo "$DEVICES" | jq -r '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))][0].udid // empty')
+          fi
+          if [ -z "$UDID" ]; then
+            echo "No iOS 26 iPhone simulator found" >&2
+            echo "$DEVICES" | jq -r '.devices | keys[]' >&2
+            exit 1
+          fi
+          NAME=$(echo "$DEVICES" | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].name')
+          echo "Simulator: $NAME ($UDID)"
+          mkdir -p screenshots
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+          xcrun simctl install "$UDID" "$APP"
+          for mode in light dark; do
+            xcrun simctl ui "$UDID" appearance "$mode"
+            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+            xcrun simctl launch "$UDID" "$BUNDLE_ID"
+            sleep 25
+            xcrun simctl io "$UDID" screenshot "screenshots/01-start-$mode.png"
+          done
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact \
+            --predicate "process == \"MeshExpressive\"" > screenshots/app-log.txt 2>&1 || true
+          echo "$NAME" > screenshots/device.txt
+          ls -la screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          path: screenshots
+          if-no-files-found: warn
