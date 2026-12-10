@@ -1,8 +1,12 @@
 package ru.mesh.expressive.ui.platform
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSHTTPCookieStorage
+import platform.Foundation.NSURL
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.WebKit.WKWebsiteDataStore
 import platform.darwin.dispatch_async
@@ -29,7 +33,20 @@ actual fun platformOpenAttachment(url: String, fileName: String) {
 
 actual fun platformGetDownloadedFileNames(): Set<String> = emptySet()
 
-actual suspend fun platformReadBytesFromUriOrPath(uriOrPath: String): Pair<String, Pair<String, ByteArray>>? = null
+actual suspend fun platformReadBytesFromUriOrPath(uriOrPath: String): Pair<String, Pair<String, ByteArray>>? =
+    withContext(Dispatchers.Default) {
+        val url = if (uriOrPath.startsWith("file://", ignoreCase = true)) {
+            NSURL.URLWithString(uriOrPath)
+        } else {
+            NSURL.fileURLWithPath(uriOrPath)
+        } ?: return@withContext null
+        val data = NSData.dataWithContentsOfURL(url) ?: return@withContext null
+        val bytes = data.toByteArrayOrNull() ?: return@withContext null
+        val fileName = url.lastPathComponent?.takeIf { it.isNotBlank() } ?: "file"
+        val extension = url.pathExtension?.takeIf { it.isNotBlank() }
+            ?: fileName.substringAfterLast('.', "")
+        fileName to (iosMimeTypeForExtension(extension) to bytes)
+    }
 
 // Was a no-op on iOS: after logout the old MESH / Gosuslugi web session stayed in the
 // cookie stores and could be picked up by the next login or web view.

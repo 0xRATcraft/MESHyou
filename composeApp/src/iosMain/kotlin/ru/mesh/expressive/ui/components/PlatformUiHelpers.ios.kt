@@ -27,15 +27,15 @@ actual fun rememberPlatformToast(): (String) -> Unit {
 
 @Composable
 actual fun rememberPlatformImagePicker(onPicked: (String?) -> Unit): () -> Unit {
-    return remember(onPicked) { { onPicked(null) } }
+    return remember(onPicked) { { ru.mesh.expressive.ui.platform.launchIosPhotoPicker(onPicked) } }
 }
 
 @Composable
 actual fun rememberPlatformCameraLauncher(onCaptured: (String?) -> Unit): () -> Unit {
-    return remember(onCaptured) { { onCaptured(null) } }
+    return remember(onCaptured) { { ru.mesh.expressive.ui.platform.launchIosCamera(onCaptured) } }
 }
 
 @Composable
 actual fun rememberBrokenCameraJpegProvider(): () -> String? {
-    return remember { { null } }
+    return remember { { ru.mesh.expressive.ui.platform.createIosBrokenCameraJpegPath() } }
 }
