@@ -11,6 +11,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -112,16 +113,19 @@ class GosuslugiAuthManager(
 
     suspend fun buildAuthUrl(): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
-                ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+            val deviceId = withContext(Dispatchers.Main) {
+                sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
+                    ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+            }
 
             val entToken = buildEntToken(deviceId)
-            sessionManager.epguEntToken = entToken
 
             try {
                 httpClient.get("https://esia.gosuslugi.ru/esia-rs/api/public/v1/trm/ping?deviceId=${urlEncodeUtf8(entToken)}") {
                     header("User-Agent", USER_AGENT)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {}
 
             val signResponse = httpClient.post(SIGN_ENDPOINT) {
@@ -140,13 +144,8 @@ class GosuslugiAuthManager(
             }
             val signData = meshJson.decodeFromString<SignResponse>(signBody)
 
-            sessionManager.epguClientSecret = signData.secret
-            sessionManager.epguTimeMarker = signData.time
-            sessionManager.oauthState = signData.stateMarker
-
             val codeVerifier = generateCodeVerifier()
             val codeChallenge = generateCodeChallenge(codeVerifier)
-            sessionManager.oauthCodeVerifier = codeVerifier
 
             val encodedTimestamp = signData.time.replace("+", "%2B").replace(" ", "+")
             val rawScope = "http://esia.gosuslugi.ru/usr_inf?mode=w%20http://esia.gosuslugi.ru/usr_sec?mode=w"
@@ -164,7 +163,17 @@ class GosuslugiAuthManager(
                 "&code_challenge_method=S256" +
                 "&instanceId=$encodedInstanceId"
 
+            // Serialize attempt persistence with cancellation and reset in the ViewModel.
+            withContext(Dispatchers.Main) {
+                sessionManager.epguEntToken = entToken
+                sessionManager.epguClientSecret = signData.secret
+                sessionManager.epguTimeMarker = signData.time
+                sessionManager.oauthCodeVerifier = codeVerifier
+                sessionManager.oauthState = signData.stateMarker
+            }
             Result.success(authUriString)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

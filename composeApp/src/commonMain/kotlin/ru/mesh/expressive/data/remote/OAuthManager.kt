@@ -11,6 +11,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.sync.Mutex
@@ -244,12 +245,12 @@ class OAuthManager(
         try {
             val region = sessionManager.getActiveRegion()
             val state = Uuid.random().toString()
+            val codeVerifier: String?
             val authUrl = if (region.usesMosRuOAuth) {
                 val isCollege = region.isCollege
                 val (clientId, _) = getOrRegisterClient(isCollege, checkTtl = true)
-                val codeVerifier = generateCodeVerifier()
+                codeVerifier = generateCodeVerifier()
                 val codeChallenge = generateCodeChallenge(codeVerifier)
-                sessionManager.oauthCodeVerifier = codeVerifier
 
                 buildMosOAuthUrlString(
                     isCollege = isCollege,
@@ -261,12 +262,18 @@ class OAuthManager(
                 val authType = if (useEsia) "esia" else "kauth"
                 val baseUrl = region.authBaseUrl.trimEnd('/')
                 val scheme = region.deeplinkScheme.takeIf { it.isNotBlank() } ?: "dnevnik-mes"
-                sessionManager.oauthCodeVerifier = null
+                codeVerifier = null
                 val redirectParam = urlEncodeUtf8("$scheme://authRegionRedirect")
                 "$baseUrl/v3/auth/$authType/login?redirect_url=$redirectParam&state=${urlEncodeUtf8(state)}"
             }
-            sessionManager.oauthState = state
+            // Serialize attempt persistence with cancellation and reset in the ViewModel.
+            withContext(Dispatchers.Main) {
+                sessionManager.oauthCodeVerifier = codeVerifier
+                sessionManager.oauthState = state
+            }
             Result.success(authUrl)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             RegionDiagnosticsLog.log("OAUTH_URL", "buildAuthUrl failed: ${e::class.simpleName}: ${e.message}")
             Result.failure(e)
