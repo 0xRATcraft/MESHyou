@@ -44,19 +44,20 @@ final class DemoScreensUITests: XCTestCase {
         }
 
         let demo = find(app, "Демо-режим")
-        if !demo.waitForExistence(timeout: 20) {
-            snap("01-demo-button-not-found")
-            XCTFail("Кнопка «Демо-режим» не найдена")
+        if demo.waitForExistence(timeout: 5), demo.isHittable {
+            demo.tap()
+        } else {
+            // Compose content is visible, but XCTest exposes its elements as generic `Other`.
+            // On the fixed iPhone 17 Pro simulator, OCR placed this button at x=0.50, y=0.91.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.91)).tap()
+        }
+        sleep(10)
+        let scheduleTab = app.buttons.matching(labelContains("Расписание")).firstMatch
+        if !scheduleTab.waitForExistence(timeout: 20) {
+            snap("01-demo-not-opened")
+            XCTFail("Демо-режим не открыл вкладку расписания")
             return
         }
-        var swipes = 0
-        while !demo.isHittable && swipes < 3 {
-            app.swipeUp()
-            sleep(1)
-            swipes += 1
-        }
-        demo.tap()
-        sleep(10)
         snap("01-demo-home")
 
         // Native dock tabs carry their titles as accessibility labels.

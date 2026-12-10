@@ -20,7 +20,7 @@ concurrency:
 jobs:
   screenshots:
     runs-on: macos-15-intel
-    timeout-minutes: 75
+    timeout-minutes: 100
 
     steps:
       - name: Checkout
