@@ -64,7 +64,7 @@ jobs:
 
       - name: Generate Xcode Project
         working-directory: iosApp
-        run: xcodegen generate
+        run: xcodegen generate --spec project-uitests.yml
 
       - name: Build app for the simulator
         working-directory: iosApp
