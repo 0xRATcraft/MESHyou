@@ -521,6 +521,8 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             onOpenCalculator = {
                                 viewModel.openMarkCalculator(subject)
                             },
+                            attestationRequiredMarks = viewModel.requiredMarksFor(subject.subject),
+                            lessonsPerWeek = viewModel.lessonsPerWeekFor(subject.subject),
                             onMarkClick = { viewModel.openMarkDetails(it) }
                         )
                     }
@@ -1006,6 +1008,8 @@ fun SubjectMarksCard(
     showWeightedGpa: Boolean = true,
     forceExpanded: Boolean = false,
     isHighlighted: Boolean = false,
+    attestationRequiredMarks: Int? = null,
+    lessonsPerWeek: Int = 0,
     onOpenCalculator: () -> Unit,
     onMarkClick: ((MarkItem) -> Unit)? = null
 ) {
@@ -1088,9 +1092,16 @@ fun SubjectMarksCard(
                             else -> "Итоговая оценка выставлена"
                         }
                     }
+                    val attestationHint = attestationRequiredMarks?.let { required ->
+                        if (lessonsPerWeek > 0) {
+                            " • нужно $required (${lessonsPerWeek} ур./нед)"
+                        } else {
+                            " • нужно $required"
+                        }
+                    }.orEmpty()
                     val subtitleText = when {
-                        hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel"
-                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок • Прогноз: $predictedMark"
+                        hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel$attestationHint"
+                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок$attestationHint • Прогноз: $predictedMark"
                         else -> "Оценок пока нет"
                     }
                     Text(

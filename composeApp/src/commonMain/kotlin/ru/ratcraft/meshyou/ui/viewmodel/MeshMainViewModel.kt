@@ -18,9 +18,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import ru.ratcraft.meshyou.data.model.AttestationRule
+import ru.ratcraft.meshyou.data.model.AttestationRulesDefaults
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -1463,6 +1467,88 @@ class MeshMainViewModel(
     fun setGpaTargetScore(target: Float) {
         sessionManager.gpaTargetScore = target
         _gpaTargetScore.value = target
+    }
+
+    // ==================== Аттестация: сколько оценок нужно ====================
+
+    private val _attestationRules = MutableStateFlow(sessionManager.attestationRules)
+    val attestationRules: StateFlow<List<AttestationRule>> = _attestationRules.asStateFlow()
+
+    fun updateAttestationRules(rules: List<AttestationRule>) {
+        val normalized = AttestationRulesDefaults.normalize(rules)
+        sessionManager.attestationRules = normalized
+        _attestationRules.value = sessionManager.attestationRules
+    }
+
+    fun resetAttestationRules() {
+        sessionManager.attestationRules = AttestationRulesDefaults.DEFAULT
+        _attestationRules.value = sessionManager.attestationRules
+    }
+
+    /** Сколько уроков в неделю по предмету (по самому свежему доступному дню). */
+    fun lessonsPerWeekFor(subjectName: String): Int {
+        if (subjectName.isBlank()) return 0
+        val dates = repository.weekSchedule.value.keys.sorted()
+        if (dates.isEmpty()) return 0
+        val perDate = dates.map { date ->
+            repository.weekSchedule.value[date].orEmpty()
+                .count { it.subject.equals(subjectName, ignoreCase = true) }
+        }
+        return perDate.maxOrNull() ?: 0
+    }
+
+    fun requiredMarksFor(subjectName: String): Int? {
+        val perWeek = lessonsPerWeekFor(subjectName)
+        return AttestationRulesDefaults.requiredMarks(_attestationRules.value, perWeek)
+    }
+
+    // ==================== Редактирование расписания ====================
+
+    private val _scheduleOverrideDates = MutableStateFlow(sessionManager.scheduleOverrides.keys)
+    val scheduleOverrideDates: StateFlow<Set<String>> = _scheduleOverrideDates.asStateFlow()
+
+    private fun refreshScheduleOverrides() {
+        _scheduleOverrideDates.value = sessionManager.scheduleOverrides.keys
+    }
+
+    /**
+     * Сохраняет правку дня и применяет тот же набор уроков на [applyWeeks] недель вперёд
+     * с шагом 7 дней (только для редактируемого дня недели).
+     * [applyWeeks] = 1 сохраняет только сам день.
+     */
+    fun saveScheduleDayEdit(
+        date: String,
+        lessons: List<LessonScheduleItem>,
+        applyWeeks: Int = 1
+    ) {
+        if (date.isBlank()) return
+        val baseDate = runCatching { LocalDate.parse(date) }.getOrNull() ?: return
+        val weeks = applyWeeks.coerceIn(1, 52)
+        val overrides = sessionManager.scheduleOverrides.toMutableMap()
+        for (i in 0 until weeks) {
+            val target = baseDate.plus(i * 7, DateTimeUnit.DAY).toString()
+            val numbered = if (lessons.isEmpty()) {
+                emptyList()
+            } else {
+                lessons.mapIndexed { idx, lesson ->
+                    lesson.copy(date = target, lessonNumber = idx + 1)
+                }
+            }
+            overrides[target] = numbered
+        }
+        sessionManager.scheduleOverrides = overrides
+        refreshScheduleOverrides()
+        repository.applyScheduleOverrides()
+    }
+
+    /** Снимает правку с конкретного дня. */
+    fun clearScheduleDayOverride(date: String) {
+        val overrides = sessionManager.scheduleOverrides
+        if (!overrides.containsKey(date)) return
+        val updated = overrides.toMutableMap().apply { remove(date) }
+        sessionManager.scheduleOverrides = updated
+        refreshScheduleOverrides()
+        repository.applyScheduleOverrides()
     }
 
     fun setAutoRefreshMinutes(minutes: Int) {

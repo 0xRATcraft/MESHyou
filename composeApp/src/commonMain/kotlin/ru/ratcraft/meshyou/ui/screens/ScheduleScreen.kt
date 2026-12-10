@@ -251,6 +251,8 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         weekDays.map { it.dateStr }
     }
 
+    var showDayEditorSheet by remember { mutableStateOf(false) }
+
     val todayDayOfWeekIndex = remember(todayDate) {
         todayDate.dayOfWeek.ordinal.coerceIn(0, 5)
     }
@@ -674,6 +676,40 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
                 }
             }
 
+            item(key = "schedule_day_edit_$selectedDayIndex") {
+                val overrideDate = daysDates.getOrNull(selectedDayIndex).orEmpty()
+                val hasOverride = overrideDate.isNotEmpty() && viewModel.scheduleOverrideDates.value.contains(overrideDate)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasOverride) {
+                        Text(
+                            text = "Изменён вручную",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    FilledTonalButton(
+                        onClick = { showDayEditorSheet = true },
+                        shape = PillShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditCalendar,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Редактировать день", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
             // Lessons List for Selected Day
             val selectedDateStr = daysDates.getOrNull(selectedDayIndex) ?: ""
             val rawLessons = weekSchedule[selectedDateStr]
@@ -740,6 +776,27 @@ fun ScheduleScreen(viewModel: MeshMainViewModel) {
         ru.ratcraft.meshyou.ui.components.ScheduleDisplaySettingsSheet(
             viewModel = viewModel,
             onDismiss = { showScheduleDisplaySheet = false }
+        )
+    }
+    if (showDayEditorSheet) {
+        val editorDate = daysDates.getOrNull(selectedDayIndex).orEmpty()
+        val editorLessons = weekSchedule[editorDate].orEmpty()
+        ru.ratcraft.meshyou.ui.components.ScheduleDayEditorSheet(
+            date = editorDate,
+            dateLabel = weekDays.firstOrNull { it.dateStr == editorDate }?.let { it.dayName + " " + it.dayNumber } ?: editorDate,
+            initialLessons = editorLessons,
+            onDismiss = { showDayEditorSheet = false },
+            onSave = { lessons, weeks ->
+                viewModel.saveScheduleDayEdit(editorDate, lessons, weeks)
+                showDayEditorSheet = false
+                ru.ratcraft.meshyou.ui.platform.showPlatformToast(
+                    if (weeks > 1) "Расписание сохранено на $weeks нед." else "Расписание дня сохранено"
+                )
+            },
+            onClearOverride = {
+                viewModel.clearScheduleDayOverride(editorDate)
+                ru.ratcraft.meshyou.ui.platform.showPlatformToast("Правка дня сброшена")
+            }
         )
     }
 }

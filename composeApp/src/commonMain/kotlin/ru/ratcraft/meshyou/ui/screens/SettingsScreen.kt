@@ -86,6 +86,7 @@ fun SettingsScreen(
     val hideEmptyScheduleDays by viewModel.hideEmptyScheduleDays.collectAsState()
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val gpaTargetScore by viewModel.gpaTargetScore.collectAsState()
+    val attestationRules by viewModel.attestationRules.collectAsState()
     val autoRefreshMinutes by viewModel.autoRefreshMinutes.collectAsState()
     val gamification by viewModel.gamificationProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -916,6 +917,38 @@ fun SettingsScreen(
                         onScoreClick = { showGpaTargetDialog = true }
                     )
                 }
+            }
+        }
+
+
+        // Section: Аттестация
+        item {
+            var showAttestationSheet by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSectionHeader("Аттестация")
+                ExpressiveSegmentedCard(index = 0, count = 1, highlighted = highlightedSettingKey == "cfg_attestation") {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Checklist,
+                        title = "Оценок для аттестации",
+                        subtitle = "Сколько оценок нужно по числу уроков в неделю",
+                        accentIcon = true,
+                        onClick = { showAttestationSheet = true }
+                    )
+                }
+            }
+            if (showAttestationSheet) {
+                AttestationRulesSheet(
+                    initialRules = attestationRules,
+                    onDismiss = { showAttestationSheet = false },
+                    onSave = {
+                        viewModel.updateAttestationRules(it)
+                        showAttestationSheet = false
+                    },
+                    onReset = {
+                        viewModel.resetAttestationRules()
+                        showAttestationSheet = false
+                    }
+                )
             }
         }
 

@@ -4,6 +4,8 @@ import com.russhwolf.settings.Settings
 import kotlinx.serialization.encodeToString
 import ru.ratcraft.meshyou.data.model.AcademicClassRankItem
 import ru.ratcraft.meshyou.data.model.AttendanceSummary
+import ru.ratcraft.meshyou.data.model.AttestationRule
+import ru.ratcraft.meshyou.data.model.AttestationRulesDefaults
 import ru.ratcraft.meshyou.data.model.ChildProfileSummary
 import ru.ratcraft.meshyou.data.model.ClassmateItem
 import ru.ratcraft.meshyou.data.model.CorePeriodItemDTO
@@ -701,6 +703,17 @@ class SessionManager(
     var cachedWeekSchedule: Map<String, List<LessonScheduleItem>>?
         get() = getJson("cached_week_schedule")
         set(value) = saveJson("cached_week_schedule", value)
+
+    /** Локальные правки расписания: дата -> уроки этого дня. */
+    var scheduleOverrides: Map<String, List<LessonScheduleItem>>
+        get() = getJson("schedule_overrides") ?: emptyMap()
+        set(value) = saveJson("schedule_overrides", value)
+
+    /** Сколько оценок требуется для аттестации при заданном числе уроков в неделю. */
+    var attestationRules: List<AttestationRule>
+        get() = getJson<List<AttestationRule>>("attestation_rules")?.takeIf { it.isNotEmpty() }
+            ?: AttestationRulesDefaults.DEFAULT
+        set(value) = saveJson("attestation_rules", AttestationRulesDefaults.normalize(value))
 
     var cachedHomeworkList: List<HomeworkItem>?
         get() = getJson("cached_homework_list")

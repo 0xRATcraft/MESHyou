@@ -1691,6 +1691,27 @@ class MeshRepository(val sessionManager: SessionManager) {
         sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
     }
 
+    /**
+     * Накладывает локальные правки пользователя поверх расписания из сети/кэша.
+     * Вызывается после загрузки кэша и после обновления недели.
+     */
+    fun applyScheduleOverrides() {
+        val overrides = sessionManager.scheduleOverrides
+        if (overrides.isEmpty()) return
+        val todayStr = KmpDateHelpers.today().toString()
+        val tomorrowStr = KmpDateHelpers.today().plus(1, DateTimeUnit.DAY).toString()
+        val merged = _weekSchedule.value.toMutableMap()
+        overrides.forEach { (date, lessons) ->
+            merged[date] = deduplicateDayLessons(lessons)
+        }
+        _weekSchedule.value = merged
+        sessionManager.cachedWeekSchedule = merged
+        _scheduleToday.value = merged[todayStr].orEmpty()
+        _scheduleTomorrow.value = merged[tomorrowStr].orEmpty()
+        sessionManager.cachedScheduleToday = _scheduleToday.value
+        sessionManager.cachedScheduleTomorrow = _scheduleTomorrow.value
+    }
+
     fun loadCachedData() {
         val todayDate = KmpDateHelpers.today()
         val todayStr = todayDate.toString()
