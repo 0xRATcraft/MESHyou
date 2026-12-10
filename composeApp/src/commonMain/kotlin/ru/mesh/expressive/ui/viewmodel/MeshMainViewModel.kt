@@ -2357,6 +2357,7 @@ class MeshMainViewModel(
     }
 
     fun clearCache() {
+        resetOAuthState()
         viewModelScope.launch {
             platformClearWebCookies()
             repository.logout()
@@ -2373,6 +2374,7 @@ class MeshMainViewModel(
     }
 
     fun logout() {
+        resetOAuthState()
         platformClearWebCookies()
         repository.logout()
         sessionManager.authCookies = null
