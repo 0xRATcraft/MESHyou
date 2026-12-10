@@ -1753,6 +1753,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 }
             }
         }
+        // Локальные правки расписания должны переживать перезапуск приложения.
+        applyScheduleOverrides()
         sessionManager.cachedHomeworkList?.let { cachedHw ->
             _homeworkList.value = cachedHw.map { hw ->
                 val (nFiles, nTests) = partitionTestAndFileMaterials(hw.teacherFiles, hw.testMaterials)
