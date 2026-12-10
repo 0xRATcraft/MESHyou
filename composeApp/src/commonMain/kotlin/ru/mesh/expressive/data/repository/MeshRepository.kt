@@ -914,7 +914,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                 isExam = m.isExam == true,
                 comment = m.comment,
                 isPointCorrected = isCorrected,
-                hasCorrection = isCorrected
+                hasCorrection = isCorrected,
+                scale = MarkScale.fromValuesJson(m.values)
             )
         }
     }
@@ -1896,17 +1897,18 @@ class MeshRepository(val sessionManager: SessionManager) {
                             comment = m.comment,
                             createdAt = m.date,
                             isPointCorrected = isPtCorrected,
-                            hasCorrection = isPtCorrected
+                            hasCorrection = isPtCorrected,
+                            scale = MarkScale.fromValuesJson(m.values)
                         )
                     }.distinctBy { it.id.ifBlank { "${it.date}_${it.rawValue}_${it.topic}" } }
                     val prev = oldMap[sName]
                     val finalMarks = if (mapped.isNotEmpty()) mapped else prev?.marks.orEmpty()
-                    val validMarks = finalMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                    val totalWeight = validMarks.sumOf { it.weight }
-                    val avg = if (totalWeight > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight else (subj.average?.replace(",", ".")?.toDoubleOrNull() ?: 0.0)
+                    val reportedAverage = subj.average?.replace(",", ".")?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    val avg = reportedAverage ?: MarkScale.average(finalMarks, weighted = true).value
                     SubjectSummary(
                         subject = sName,
                         averageMark = avg,
+                        serverAverage = reportedAverage,
                         marks = finalMarks,
                         periods = prev?.periods.orEmpty(),
                         targetMark = prev?.targetMark ?: 4.60,
@@ -3139,7 +3141,11 @@ class MeshRepository(val sessionManager: SessionManager) {
                             comment = detailed?.comment ?: m.comment,
                             createdAt = detailed?.createdAt,
                             isPointCorrected = isPtCorrected,
-                            hasCorrection = isPtCorrected
+                            hasCorrection = isPtCorrected,
+                            scale = MarkScale.merge(
+                                MarkScale.fromValuesJson(m.values),
+                                MarkScale.fromValuesJson(detailed?.values)
+                            )
                         )
                     }
 
@@ -3181,7 +3187,8 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 comment = rm.comment,
                                 createdAt = rm.createdAt,
                                 isPointCorrected = isPtCorrected,
-                                hasCorrection = isPtCorrected
+                                hasCorrection = isPtCorrected,
+                                scale = MarkScale.fromValuesJson(rm.values)
                             )
                         }
                         val sourcePeriods = forSubj?.periods?.takeIf { it.isNotEmpty() } ?: subj.periods.orEmpty()
@@ -3228,6 +3235,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             SubjectPeriodInfo(
                                 title = p.title.orEmpty(),
                                 average = pAvg,
+                                serverAverage = pAvg.takeIf { it > 0.0 },
                                 fixedValue = pFixed,
                                 startDate = pStart,
                                 endDate = pEnd,
@@ -3265,6 +3273,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 SubjectPeriodInfo(
                                     title = titleTrimmed,
                                     average = avg,
+                                    serverAverage = avg.takeIf { it > 0.0 },
                                     fixedValue = fixedVal,
                                     startDate = pStart,
                                     endDate = pEnd,
@@ -3280,6 +3289,7 @@ class MeshRepository(val sessionManager: SessionManager) {
                             subject = sName.ifBlank { "Предмет" },
                             subjectId = sId,
                             averageMark = avg,
+                            serverAverage = avg.takeIf { it > 0.0 },
                             finalMark = fixedVal,
                             marks = marksList,
                             periods = periodsInfo,
@@ -3318,13 +3328,12 @@ class MeshRepository(val sessionManager: SessionManager) {
                                 comment = m.comment,
                                 createdAt = m.createdAt,
                                 isPointCorrected = isPtCorrected,
-                                hasCorrection = isPtCorrected
+                                hasCorrection = isPtCorrected,
+                                scale = MarkScale.fromValuesJson(m.values)
                             )
                         }
-                        val validMarks = marksList.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                        val totalWeight = validMarks.sumOf { it.weight }
-                        val weightedSum = validMarks.sumOf { it.effectiveValue * it.weight }
-                        val avg = if (totalWeight > 0.0) weightedSum / totalWeight else 0.0
+                        // Only per-mark data here: no server average, local value by confirmed rules.
+                        val avg = MarkScale.average(marksList, weighted = true).value
                         SubjectSummary(
                             subject = subjName,
                             averageMark = avg,

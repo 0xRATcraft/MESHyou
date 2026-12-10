@@ -516,7 +516,8 @@ data class EventMarkDTO(
     @SerialName("comment") val comment: String? = null,
     @SerialName("is_exam") val isExam: Boolean? = false,
     @SerialName("is_point") val isPoint: Boolean? = false,
-    @SerialName("point_date") val pointDate: String? = null
+    @SerialName("point_date") val pointDate: String? = null,
+    @SerialName("values") val values: kotlinx.serialization.json.JsonElement? = null
 )
 
 @Serializable
@@ -559,7 +560,9 @@ data class MarkWithDateDTO(
     @SerialName("comment") val comment: String? = null,
     @SerialName("is_exam") val isExam: Boolean? = null,
     @SerialName("is_point") val isPoint: Boolean? = null,
-    @SerialName("point_date") val pointDate: String? = null
+    @SerialName("point_date") val pointDate: String? = null,
+    /** Raw `values` array (grade system per mark); kept as JSON so an unexpected shape cannot break parsing. */
+    @SerialName("values") val values: kotlinx.serialization.json.JsonElement? = null
 )
 
 @Serializable
@@ -585,7 +588,9 @@ data class SubjectPeriodInfo(
     val startDate: String = "",
     val endDate: String = "",
     val count: Int = 0,
-    val marks: List<MarkItem> = emptyList()
+    val marks: List<MarkItem> = emptyList(),
+    /** Period average sent by the server; null when the average was computed locally. */
+    val serverAverage: Double? = null
 )
 
 @Serializable
@@ -601,7 +606,9 @@ data class MarkByDateItemDTO(
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("is_exam") val isExam: Boolean? = null,
     @SerialName("is_point") val isPoint: Boolean? = null,
-    @SerialName("point_date") val pointDate: String? = null
+    @SerialName("point_date") val pointDate: String? = null,
+    /** Raw `values` array (grade system per mark); kept as JSON so an unexpected shape cannot break parsing. */
+    @SerialName("values") val values: kotlinx.serialization.json.JsonElement? = null
 )
 
 @Serializable
@@ -673,11 +680,16 @@ data class MarkItem(
     val comment: String? = null,
     val createdAt: String? = null,
     val isPointCorrected: Boolean = false,
-    val hasCorrection: Boolean = false
+    val hasCorrection: Boolean = false,
+    /** Explicit scale from the API for this mark; UNKNOWN when the API did not send it. */
+    val scale: GradeScale = GradeScale.UNKNOWN
 ) {
+    val isPointLike: Boolean
+        get() = isPoint || !pointDate.isNullOrBlank() || rawValue.endsWith(".") || rawValue == "."
+
     val isPointExpired: Boolean
         get() = checkPointExpired(
-            isPoint = isPoint,
+            isPoint = isPointLike,
             pointDate = pointDate,
             rawValue = rawValue,
             date = date
@@ -685,13 +697,7 @@ data class MarkItem(
 
     val effectiveValue: Int
         get() {
-            val hasPoint = isPoint || !pointDate.isNullOrBlank() || rawValue.endsWith(".") || rawValue == "."
-            if (hasPoint) {
-                if (isPointExpired) {
-                    return if (value in 2..5) value else 2
-                }
-                return if (value in 2..5) value else 0
-            }
+            if (isPointLike && value <= 0) return if (isPointExpired) 2 else 0
             return value
         }
 }
@@ -708,20 +714,39 @@ data class SubjectSummary(
     val marks: List<MarkItem> = emptyList(),
     val periods: List<SubjectPeriodInfo> = emptyList(),
     val targetMark: Double = 4.60,
-    val teacher: String = "Учитель предмета"
+    val teacher: String = "Учитель предмета",
+    /** Average sent by the server for this subject and the current period scope; null when absent. */
+    val serverAverage: Double? = null
 ) {
-    fun getEffectiveAverage(showWeighted: Boolean): Double {
-        val validMarks = marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-        if (validMarks.isEmpty()) return averageMark
-        return if (showWeighted) {
-            val totalWeight = validMarks.sumOf { it.weight }
-            if (totalWeight > 0.0) {
-                validMarks.sumOf { it.effectiveValue * it.weight } / totalWeight
-            } else averageMark
-        } else {
-            validMarks.map { it.effectiveValue }.average()
+    fun localAverage(showWeighted: Boolean): MarkAverage = MarkScale.average(marks, showWeighted)
+
+    /**
+     * Weighted mode: the server average wins when the server sent one (MESH averages are weighted).
+     * Arithmetic mode, or no server value: local average by confirmed rules, flagged as partial
+     * when some marks could not be counted.
+     */
+    fun displayedAverage(showWeighted: Boolean): DisplayedAverage {
+        val local = localAverage(showWeighted)
+        val server = serverAverage?.takeIf { it > 0.0 }
+        return when {
+            server != null && (showWeighted || !local.hasValue) ->
+                DisplayedAverage(server, AverageSource.SERVER, scale = local.scale)
+            local.hasValue -> DisplayedAverage(
+                value = local.value,
+                source = AverageSource.LOCAL,
+                isPartial = local.isPartial,
+                countedMarks = local.countedMarks,
+                droppedMarks = local.droppedMarks,
+                scale = local.scale
+            )
+            // Old cache: no serverAverage field and no marks.
+            marks.isEmpty() && averageMark > 0.0 ->
+                DisplayedAverage(averageMark, AverageSource.LOCAL, scale = local.scale)
+            else -> DisplayedAverage.NONE.copy(scale = local.scale)
         }
     }
+
+    fun getEffectiveAverage(showWeighted: Boolean): Double = displayedAverage(showWeighted).value
 }
 
 /**

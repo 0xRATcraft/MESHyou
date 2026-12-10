@@ -611,17 +611,13 @@ class MeshMainViewModel(
                 .minus(30, DateTimeUnit.DAY)
                 .toString()
             val monthAvgs = subjects.mapNotNull { subj ->
-                val valid = subj.marks.filter { m ->
+                val recentMarks = subj.marks.filter { m ->
                     val d = m.date.take(10)
-                    d.length == 10 && d >= monthAgoStr && m.effectiveValue in 1..5
+                    d.length == 10 && d >= monthAgoStr
                 }
-                if (valid.isEmpty()) return@mapNotNull null
-                if (weighted) {
-                    val sumW = valid.sumOf { it.weight.coerceAtLeast(1.0) }
-                    if (sumW > 0.0) valid.sumOf { it.effectiveValue * it.weight.coerceAtLeast(1.0) } / sumW else null
-                } else {
-                    valid.map { it.effectiveValue.toDouble() }.average()
-                }
+                // Same rules as the Marks screen (weights are not inflated to 1.0 any more).
+                val local = ru.mesh.expressive.data.model.MarkScale.average(recentMarks, weighted)
+                if (local.hasValue) local.value else null
             }.filter { it > 0.0 }
             if (monthAvgs.isNotEmpty()) {
                 return@combine monthAvgs.average()
@@ -2624,7 +2620,7 @@ class MeshMainViewModel(
             subject = mark.subject,
             subjectId = mark.subjectId,
             date = mark.date,
-            mark = if (mark.value in 2..5) mark.value else null,
+            mark = mark.value.takeIf { it > 0 },
             rawMark = mark.rawValue,
             isPoint = mark.isPoint,
             pointDate = mark.pointDate,

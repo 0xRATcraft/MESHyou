@@ -274,7 +274,7 @@ object CollegeScheduleUtils {
             isCanceled = parts.all { it.isCanceled },
             isReplaced = parts.any { it.isReplaced },
             attendanceStatus = combinedAttendance,
-            mark = primaryMark?.let { if (it.value in 2..5) it.value else null } ?: parts.firstNotNullOfOrNull { it.mark },
+            mark = primaryMark?.value?.takeIf { it > 0 } ?: parts.firstNotNullOfOrNull { it.mark },
             rawMark = primaryMark?.rawValue?.takeIf { it.isNotBlank() }
                 ?: parts.firstNotNullOfOrNull { it.rawMark?.takeIf { r -> r.isNotBlank() } },
             isPoint = allMarks.any { it.isPoint } || parts.any { it.isPoint },

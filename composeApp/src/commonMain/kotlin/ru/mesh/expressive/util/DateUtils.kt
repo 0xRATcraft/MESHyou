@@ -7,6 +7,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import ru.mesh.expressive.data.model.CorePeriodItemDTO
+import ru.mesh.expressive.data.model.MarkScale
 import ru.mesh.expressive.data.model.PeriodScheduleItemDTO
 import ru.mesh.expressive.data.model.StudyPeriodOption
 import ru.mesh.expressive.data.model.SubjectSummary
@@ -450,8 +451,10 @@ object DateUtils {
         }
 
         val matchingPeriod = subj.periods.firstOrNull { p ->
-            p.title.contains(period.title, ignoreCase = true) ||
-                period.title.contains(p.title, ignoreCase = true)
+            p.title.isNotBlank() && period.title.isNotBlank() && (
+                p.title.contains(period.title, ignoreCase = true) ||
+                    period.title.contains(p.title, ignoreCase = true)
+                )
         }
 
         val periodMarksByDate = if (period.startDate.isNotBlank() && period.endDate.isNotBlank()) {
@@ -484,21 +487,8 @@ object DateUtils {
             periodMarksByDate
         }
 
-        val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
-        val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
-            matchingPeriod!!.average
-        } else if (periodMarks.isNotEmpty()) {
-            val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            if (valid.isNotEmpty()) {
-                if (showWeighted) {
-                    val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                    val wTotal = valid.sumOf { it.weight }
-                    if (wTotal > 0.0) wSum / wTotal else 0.0
-                } else {
-                    valid.map { it.effectiveValue }.average()
-                }
-            } else 0.0
-        } else 0.0
+        val periodServerAvg = matchingPeriod?.serverAverage?.takeIf { it > 0.0 }
+        val periodAvg = periodServerAvg ?: MarkScale.average(periodMarks, showWeighted).value
 
         val isCompletedPeriod = period.endDate.isNotBlank() && period.endDate < today
         val periodFinalMark = matchingPeriod?.fixedValue
@@ -508,6 +498,7 @@ object DateUtils {
 
         return subj.copy(
             averageMark = periodAvg,
+            serverAverage = periodServerAvg,
             finalMark = periodFinalMark,
             marks = periodMarks
         )

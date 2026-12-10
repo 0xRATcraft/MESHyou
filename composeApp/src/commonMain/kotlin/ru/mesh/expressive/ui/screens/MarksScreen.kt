@@ -37,6 +37,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.mesh.expressive.data.model.MarkItem
+import ru.mesh.expressive.data.model.AverageSource
+import ru.mesh.expressive.data.model.MarkScale
 import ru.mesh.expressive.data.model.StudyPeriodOption
 import ru.mesh.expressive.data.model.SubjectPeriodInfo
 import ru.mesh.expressive.data.model.SubjectSummary
@@ -131,9 +133,12 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
             subjectSummaries
         } else {
             subjectSummaries.map { subj ->
+                // A blank title used to match every period ("x".contains("") == true).
                 val matchingPeriod = subj.periods.firstOrNull { p ->
-                    p.title.contains(selectedPeriod.title, ignoreCase = true) ||
-                    selectedPeriod.title.contains(p.title, ignoreCase = true)
+                    p.title.isNotBlank() && selectedPeriod.title.isNotBlank() && (
+                        p.title.contains(selectedPeriod.title, ignoreCase = true) ||
+                            selectedPeriod.title.contains(p.title, ignoreCase = true)
+                        )
                 }
 
                 val periodMarksByDate = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
@@ -166,21 +171,10 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     periodMarksByDate
                 }
 
-                val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
-                val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
-                    matchingPeriod!!.average
-                } else if (periodMarks.isNotEmpty()) {
-                    val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                    if (valid.isNotEmpty()) {
-                        if (showWeightedGpa) {
-                            val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                            val wTotal = valid.sumOf { it.weight }
-                            if (wTotal > 0.0) wSum / wTotal else 0.0
-                        } else {
-                            valid.map { it.effectiveValue }.average()
-                        }
-                    } else 0.0
-                } else 0.0
+                // Server period average is shown as the server's; the local value is computed separately
+                // from the period marks and never replaces it silently.
+                val periodServerAvg = matchingPeriod?.serverAverage?.takeIf { it > 0.0 }
+                val periodAvg = periodServerAvg ?: MarkScale.average(periodMarks, showWeightedGpa).value
 
                 // Финальная аттестационная оценка:
                 // 1) Из конкретного периода в API (matchingPeriod.fixedValue)
@@ -193,6 +187,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                 subj.copy(
                     averageMark = periodAvg,
+                    serverAverage = periodServerAvg,
                     finalMark = periodFinalMark,
                     marks = periodMarks
                 )
@@ -224,16 +219,9 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
             }
             if (matchedMarks.isEmpty()) return@mapNotNull null
-            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            val avg = if (valid.isNotEmpty()) {
-                if (showWeightedGpa) {
-                    val wTotal = valid.sumOf { it.weight }
-                    if (wTotal > 0.0) valid.sumOf { it.effectiveValue * it.weight } / wTotal else 0.0
-                } else {
-                    valid.map { it.effectiveValue }.average()
-                }
-            } else 0.0
-            subj.copy(marks = matchedMarks, averageMark = avg)
+            // The server has no average per work type: local only. Scale stays per mark, so the filter cannot change it.
+            val avg = MarkScale.average(matchedMarks, showWeightedGpa).value
+            subj.copy(marks = matchedMarks, averageMark = avg, serverAverage = null)
         }
     }
 
@@ -269,24 +257,23 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         if (selectedPeriod.id == "all") {
             activeGpa
         } else {
-            val avgs = displaySubjectSummaries.map { it.averageMark }.filter { it > 0.0 }
-            if (avgs.isNotEmpty()) avgs.average() else activeGpa
+            // Only server values here: local subject averages must not leak into the server GPA.
+            val avgs = displaySubjectSummaries.mapNotNull { it.serverAverage?.takeIf { v -> v > 0.0 } }
+            if (avgs.isNotEmpty()) avgs.average() else 0.0
         }
     }
 
     // Локальный расчёт строго по оценкам выбранного периода (четверти / всего года)
     val localGpa = remember(displaySubjectSummaries, showWeightedGpa) {
         val subjAverages = displaySubjectSummaries.mapNotNull { subj ->
-            val validMarks = subj.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            if (validMarks.isEmpty()) null
-            else if (showWeightedGpa) {
-                val wTotal = validMarks.sumOf { it.weight }
-                if (wTotal > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / wTotal else null
-            } else {
-                validMarks.map { it.effectiveValue }.average()
-            }
-        }.filter { it > 0.0 }
+            subj.localAverage(showWeightedGpa).takeIf { it.hasValue }?.value
+        }
         if (subjAverages.isNotEmpty()) subjAverages.average() else 0.0
+    }
+    val localGpaPartial = remember(displaySubjectSummaries, showWeightedGpa) {
+        displaySubjectSummaries.any { subj ->
+            subj.localAverage(showWeightedGpa).let { it.isPartial || it.mixedScales }
+        }
     }
 
     val periodSubtitle = remember(selectedPeriod) {
@@ -372,7 +359,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                     val periodTag = if (selectedPeriod.id == "all") "Весь год" else selectedPeriod.title
                                     Text(
                                         text = if (localGpa > 0.0) {
-                                            "Локальный расчёт ($periodTag): ${formatDecimal(localGpa, 2)}"
+                                            "Локальный расчёт ($periodTag): ${formatDecimal(localGpa, 2)}" + if (localGpaPartial) " (частично)" else ""
                                         } else {
                                             "Средний балл (МЭШ • $periodTag)"
                                         },
@@ -1030,24 +1017,25 @@ fun SubjectMarksCard(
         }
     }
 
-    val effAvg = subjectSummary.getEffectiveAverage(showWeightedGpa)
-    val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-    val localAvg = if (validMarks.isNotEmpty()) {
-        if (showWeightedGpa) {
-            val wSum = validMarks.sumOf { it.effectiveValue * it.weight }
-            val wTotal = validMarks.sumOf { it.weight }
-            if (wTotal > 0.0) wSum / wTotal else 0.0
-        } else {
-            validMarks.map { it.effectiveValue }.average()
-        }
-    } else 0.0
+    val displayedAvg = subjectSummary.displayedAverage(showWeightedGpa)
+    val effAvg = displayedAvg.value
+    val localAverage = subjectSummary.localAverage(showWeightedGpa)
+    val canForecast = displayedAvg.allowsFivePointForecast
+    // Small caption above the pill: local value next to a server one, or a partial marker.
+    val avgCaption: String? = when {
+        displayedAvg.source == AverageSource.SERVER && localAverage.hasValue ->
+            "лок. " + formatDecimal(localAverage.value, 2) + if (localAverage.isPartial) "*" else ""
+        displayedAvg.source == AverageSource.LOCAL && displayedAvg.isPartial ->
+            "частично ${displayedAvg.countedMarks}/${displayedAvg.countedMarks + displayedAvg.droppedMarks}"
+        else -> null
+    }
     val hasFinalMark = !subjectSummary.finalMark.isNullOrBlank()
     val finalVal = subjectSummary.finalMark.orEmpty()
 
     val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
 
     val markColor = when {
-        effAvg <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.onSurfaceVariant
         effAvg >= 4.5 -> if (isDark) ScoreGreenDark else ScoreGreenLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueDark else ScoreBlueLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
@@ -1055,7 +1043,7 @@ fun SubjectMarksCard(
     }
 
     val markBgColor = when {
-        effAvg <= 0.0 -> MaterialTheme.colorScheme.surfaceVariant
+        effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.surfaceVariant
         effAvg >= 4.5 -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
@@ -1104,7 +1092,8 @@ fun SubjectMarksCard(
                     }
                     val subtitleText = when {
                         hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel"
-                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок • Прогноз: $predictedMark"
+                        canForecast -> "${subjectSummary.marks.size} оценок • Прогноз: $predictedMark"
+                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок"
                         else -> "Оценок пока нет"
                     }
                     Text(
@@ -1147,9 +1136,9 @@ fun SubjectMarksCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.padding(end = 8.dp)
                             ) {
-                                if (localAvg > 0.0) {
+                                if (avgCaption != null) {
                                     Text(
-                                        text = formatDecimal(localAvg, 2),
+                                        text = avgCaption,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
@@ -1175,9 +1164,9 @@ fun SubjectMarksCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(end = 8.dp)
                         ) {
-                            if (localAvg > 0.0) {
+                            if (avgCaption != null) {
                                 Text(
-                                    text = formatDecimal(localAvg, 2),
+                                    text = avgCaption,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
