@@ -5,11 +5,12 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import ru.mesh.expressive.ui.platform.IosBackHandlerEffect
 import ru.mesh.expressive.ui.platform.PlatformMessages
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    // Handled by iOS navigation
+    IosBackHandlerEffect(enabled, onBack)
 }
 
 // Was always false on iOS, so UI that hides itself under the keyboard never reacted.

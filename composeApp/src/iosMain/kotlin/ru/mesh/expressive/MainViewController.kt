@@ -1,7 +1,10 @@
 package ru.mesh.expressive
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
 import ru.mesh.expressive.data.remote.IOSOAuthPresenter
 import ru.mesh.expressive.data.remote.OAuthRedirectBus
@@ -9,11 +12,14 @@ import ru.mesh.expressive.data.remote.iosOAuthPresenter
 import ru.mesh.expressive.ui.components.IOSDockFactory
 import ru.mesh.expressive.ui.components.IOSNativeDock
 import ru.mesh.expressive.ui.components.LocalNativeDock
+import ru.mesh.expressive.ui.platform.iosEdgeSwipeBack
 
 fun MainViewController(dockFactory: IOSDockFactory) = ComposeUIViewController {
     val dock = remember(dockFactory) { IOSNativeDock(dockFactory) }
     CompositionLocalProvider(LocalNativeDock provides dock) {
-        App()
+        Box(Modifier.fillMaxSize().iosEdgeSwipeBack()) {
+            App()
+        }
     }
 }
 

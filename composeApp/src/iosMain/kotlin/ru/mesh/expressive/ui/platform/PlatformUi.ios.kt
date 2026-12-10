@@ -23,7 +23,7 @@ actual fun openExternalUrl(url: String) {
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    // No-op on iOS
+    IosBackHandlerEffect(enabled, onBack)
 }
 
 @Composable
