@@ -1,0 +1,82 @@
+import XCTest
+
+/// Opens the app in demo mode (no real MESH account) and saves a screenshot of every
+/// reachable tab as a test attachment. Used by .github/workflows/ios-screenshots.yml.
+final class DemoScreensUITests: XCTestCase {
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = true
+    }
+
+    private func snap(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func labelContains(_ text: String) -> NSPredicate {
+        NSPredicate(format: "label CONTAINS[c] %@", text)
+    }
+
+    /// Prefer a button with the label, fall back to any element with it.
+    private func find(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        let button = app.buttons.matching(labelContains(text)).firstMatch
+        if button.exists { return button }
+        return app.descendants(matching: .any).matching(labelContains(text)).firstMatch
+    }
+
+    func testDemoModeScreens() {
+        let app = XCUIApplication()
+        app.launch()
+        sleep(8)
+        snap("00-start")
+
+        // Skip intro / onboarding pages if the app shows any.
+        for label in ["Пропустить", "Далее", "Начать"] {
+            for _ in 0..<4 {
+                let element = find(app, label)
+                guard element.exists, element.isHittable else { break }
+                element.tap()
+                sleep(2)
+            }
+        }
+
+        let demo = find(app, "Демо-режим")
+        if !demo.waitForExistence(timeout: 20) {
+            snap("01-demo-button-not-found")
+            XCTFail("Кнопка «Демо-режим» не найдена")
+            return
+        }
+        var swipes = 0
+        while !demo.isHittable && swipes < 3 {
+            app.swipeUp()
+            sleep(1)
+            swipes += 1
+        }
+        demo.tap()
+        sleep(10)
+        snap("01-demo-home")
+
+        // Native dock tabs carry their titles as accessibility labels.
+        var index = 2
+        for title in ["Расписание", "Оценки", "Домашние", "ДЗ", "Дневник", "Ещё", "Профиль", "Главная"] {
+            let tab = app.buttons.matching(labelContains(title)).firstMatch
+            guard tab.exists, tab.isHittable else { continue }
+            tab.tap()
+            sleep(4)
+            snap(String(format: "%02d-%@", index, title))
+            index += 1
+            app.swipeUp()
+            sleep(2)
+            snap(String(format: "%02d-%@-scrolled", index, title))
+            index += 1
+            app.swipeDown()
+            sleep(1)
+        }
+        if index == 2 {
+            snap("02-no-tabs-found")
+        }
+    }
+}

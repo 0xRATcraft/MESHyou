@@ -131,6 +131,53 @@ jobs:
           done
           ls -la screenshots
 
+      - name: UI test - demo mode screens (light + dark)
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+        run: |
+          set -euo pipefail
+          DEVICES=$(xcrun simctl list devices available -j)
+          pick() {
+            echo "$DEVICES" | jq -r --arg re "$1" \
+              '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test($re))][0].udid // empty'
+          }
+          UDID=$(pick '^iPhone 1[67] Pro$')
+          if [ -z "$UDID" ]; then UDID=$(pick '^iPhone'); fi
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+          xcrun simctl ui "$UDID" content_size large || true
+          xcrun simctl ui "$UDID" increase_contrast disabled || true
+          mkdir -p screenshots/demo
+          cd iosApp
+          xcodebuild build-for-testing \
+            -project MeshExpressive.xcodeproj \
+            -scheme MeshExpressiveUITests \
+            -configuration Debug \
+            -destination "id=$UDID" \
+            -derivedDataPath "$PWD/build/ddt" \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO
+          FAILED=0
+          for mode in light dark; do
+            xcrun simctl ui "$UDID" appearance "$mode"
+            rm -rf "build/demo-$mode.xcresult"
+            if ! xcodebuild test-without-building \
+                -project MeshExpressive.xcodeproj \
+                -scheme MeshExpressiveUITests \
+                -destination "id=$UDID" \
+                -derivedDataPath "$PWD/build/ddt" \
+                -resultBundlePath "build/demo-$mode.xcresult"; then
+              echo "UI test failed in $mode mode" | tee -a ../screenshots/demo/failures.txt
+              FAILED=1
+            fi
+            mkdir -p "../screenshots/demo/$mode"
+            xcrun xcresulttool export attachments \
+              --path "build/demo-$mode.xcresult" \
+              --output-path "../screenshots/demo/$mode" || echo "attachment export failed ($mode)"
+          done
+          ls -laR ../screenshots/demo
+          exit $FAILED
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
