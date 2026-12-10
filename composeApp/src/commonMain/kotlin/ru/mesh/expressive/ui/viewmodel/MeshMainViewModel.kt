@@ -828,11 +828,10 @@ class MeshMainViewModel(
     private var oauthJob: Job? = null
     private var oauthCallbackConsumed = false
 
-    private fun cancelOAuthRequest(cancelBrowser: Boolean = true) {
+    private fun cancelOAuthRequest(clearAttempt: Boolean = true) {
         oauthJob?.cancel()
         oauthJob = null
-        if (cancelBrowser) {
-            ru.mesh.expressive.data.remote.cancelBrowserUrl()
+        if (clearAttempt) {
             sessionManager.oauthState = null
             sessionManager.oauthCodeVerifier = null
             oauthCallbackConsumed = false
@@ -863,6 +862,7 @@ class MeshMainViewModel(
         cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
+        _authWebViewUrl.value = null
         oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
                 gosuslugiAuthManager.startAuthFlow()
@@ -881,7 +881,7 @@ class MeshMainViewModel(
         val state = ParsedUrl.parse(uriString).getQueryParameter("state")
         if (state.isNullOrBlank() || state != sessionManager.oauthState) return false
         oauthCallbackConsumed = true
-        cancelOAuthRequest(cancelBrowser = false)
+        cancelOAuthRequest(clearAttempt = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
         oauthJob = viewModelScope.launch {

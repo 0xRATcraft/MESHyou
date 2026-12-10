@@ -62,7 +62,6 @@ expect fun getCurrentAppVersion(): String
 expect fun sha256(bytes: ByteArray): ByteArray
 expect fun secureRandomBytes(size: Int): ByteArray
 expect suspend fun openBrowserUrl(url: String): Result<Unit>
-expect fun cancelBrowserUrl()
 expect fun getPlatformCacheDir(): String
 expect fun writeFileBytes(path: String, bytes: ByteArray, append: Boolean = false)
 expect fun deleteFileIfExists(path: String)

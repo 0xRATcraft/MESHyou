@@ -78,8 +78,8 @@ actual fun secureRandomBytes(size: Int): ByteArray {
 }
 
 public interface IOSOAuthPresenter {
-    fun start(url: String, completion: IOSOAuthCompletion)
-    fun cancel()
+    fun start(url: String, attemptId: String, completion: IOSOAuthCompletion)
+    fun cancel(attemptId: String)
 }
 
 public interface IOSOAuthCompletion {
@@ -88,15 +88,12 @@ public interface IOSOAuthCompletion {
 
 internal var iosOAuthPresenter: IOSOAuthPresenter? = null
 
-actual fun cancelBrowserUrl() {
-    iosOAuthPresenter?.cancel()
-}
-
 internal suspend fun openOAuthSession(url: String): Result<String> = withContext(Dispatchers.Main) {
     val presenter = iosOAuthPresenter
         ?: return@withContext Result.failure(IllegalStateException("Окно входа недоступно"))
     suspendCancellableCoroutine { continuation ->
-        presenter.start(url, object : IOSOAuthCompletion {
+        val attemptId = kotlin.uuid.Uuid.random().toString()
+        presenter.start(url, attemptId, object : IOSOAuthCompletion {
             override fun complete(redirectUrl: String?, errorMessage: String?) {
                 val result = if (redirectUrl != null) {
                     Result.success(redirectUrl)
@@ -106,7 +103,7 @@ internal suspend fun openOAuthSession(url: String): Result<String> = withContext
                 if (continuation.isActive) continuation.resume(result)
             }
         })
-        continuation.invokeOnCancellation { presenter.cancel() }
+        continuation.invokeOnCancellation { presenter.cancel(attemptId) }
     }
 }
 
