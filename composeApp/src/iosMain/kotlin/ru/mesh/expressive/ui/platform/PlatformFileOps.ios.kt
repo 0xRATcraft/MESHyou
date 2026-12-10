@@ -42,7 +42,7 @@ actual suspend fun platformReadBytesFromUriOrPath(uriOrPath: String): Pair<Strin
             NSURL.fileURLWithPath(uriOrPath)
         } ?: return@withContext null
         val data = NSData.dataWithContentsOfURL(url) ?: return@withContext null
-        val bytes = data.toByteArrayOrNull() ?: return@withContext null
+        val bytes = data.toByteArray().takeIf { it.isNotEmpty() } ?: return@withContext null
         val fileName = url.lastPathComponent?.takeIf { it.isNotBlank() } ?: "file"
         val extension = url.pathExtension?.takeIf { it.isNotBlank() }
             ?: fileName.substringAfterLast('.', "")
