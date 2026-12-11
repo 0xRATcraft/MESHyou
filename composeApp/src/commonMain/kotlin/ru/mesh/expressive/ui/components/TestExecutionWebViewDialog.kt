@@ -30,8 +30,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -108,9 +106,14 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         val epguToken = viewModel.sessionManager.epguAccessToken?.trim().orEmpty()
         val epguUser = viewModel.sessionManager.epguUserId?.trim().orEmpty()
 
-        Dialog(
-            onDismissRequest = { viewModel.closeTestExecution() },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             PlatformBackHandler {
                 viewModel.closeTestExecution()

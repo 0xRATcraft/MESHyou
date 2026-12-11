@@ -1,6 +1,8 @@
 package ru.mesh.expressive.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,8 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import ru.mesh.expressive.data.repository.CdzAttemptInfoView
@@ -122,25 +122,24 @@ fun CdzResultOverlay(viewModel: MeshMainViewModel) {
     val isDarkTheme = LocalIsDarkTheme.current
     val hasWallpaper = !wallpaperPath.isNullOrBlank()
 
-    Dialog(
-        onDismissRequest = { viewModel.closeCdzResult() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
-    ) {
-        PlatformBackHandler { viewModel.closeCdzResult() }
+    PlatformBackHandler { viewModel.closeCdzResult() }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    if (hasWallpaper) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.background.copy(alpha = 1f)
-                    }
-                ),
-        ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .background(
+                if (hasWallpaper) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.background.copy(alpha = 1f)
+                }
+            ),
+    ) {
             if (hasWallpaper) {
                 WallpaperBackground(
                     wallpaperPath = wallpaperPath,
@@ -183,7 +182,6 @@ fun CdzResultOverlay(viewModel: MeshMainViewModel) {
                 }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
