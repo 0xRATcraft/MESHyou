@@ -161,13 +161,19 @@ jobs:
           for mode in light dark; do
             xcrun simctl ui "$UDID" appearance "$mode"
             rm -rf "build/demo-$mode.xcresult"
-            if ! xcodebuild test-without-building \
+            # Use the already-booted device rather than an XCTest clone, and
+            # leave time to report a stalled invocation and try the other mode.
+            echo "Running $mode UI test on simulator $UDID"
+            if ! python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], timeout=540))' \
+                xcodebuild test-without-building \
                 -project MeshExpressive.xcodeproj \
                 -scheme MeshExpressiveUITests \
                 -destination "id=$UDID" \
                 -derivedDataPath "$PWD/build/ddt" \
+                -parallel-testing-enabled NO \
                 -resultBundlePath "build/demo-$mode.xcresult"; then
-              echo "UI test failed in $mode mode" | tee -a ../screenshots/demo/failures.txt
+              xcrun simctl list devices | grep -F "$UDID" || true
+              echo "UI test failed or timed out in $mode mode" | tee -a ../screenshots/demo/failures.txt
               FAILED=1
             fi
             mkdir -p "../screenshots/demo/$mode"
