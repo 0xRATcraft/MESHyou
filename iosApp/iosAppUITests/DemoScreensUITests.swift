@@ -16,6 +16,13 @@ final class DemoScreensUITests: XCTestCase {
         add(attachment)
     }
 
+    private func attachAccessibility(_ name: String, _ app: XCUIApplication) {
+        let attachment = XCTAttachment(string: app.debugDescription)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func labelContains(_ text: String) -> NSPredicate {
         NSPredicate(format: "label CONTAINS[c] %@", text)
     }
@@ -43,6 +50,8 @@ final class DemoScreensUITests: XCTestCase {
             }
         }
 
+        snap("00-before-demo-tap")
+        attachAccessibility("00-before-demo-tap-accessibility", app)
         let demo = find(app, "Демо-режим")
         if demo.waitForExistence(timeout: 5), demo.isHittable {
             demo.tap()
@@ -51,10 +60,12 @@ final class DemoScreensUITests: XCTestCase {
             // On the fixed iPhone 17 Pro simulator, OCR placed this button at x=0.50, y=0.91.
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.91)).tap()
         }
+        snap("01-after-demo-tap")
         sleep(10)
         let scheduleTab = app.buttons.matching(labelContains("Расписание")).firstMatch
         if !scheduleTab.waitForExistence(timeout: 20) {
             snap("01-demo-not-opened")
+            attachAccessibility("01-demo-postcondition-accessibility", app)
             XCTFail("Демо-режим не открыл вкладку расписания")
             return
         }

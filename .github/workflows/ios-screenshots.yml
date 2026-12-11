@@ -1,7 +1,7 @@
 name: iOS Simulator Screenshots
 
 # Builds the app for the iOS Simulator on a GitHub macOS runner, launches it on an
-# iPhone simulator and uploads screenshots (light + dark). No signing, no real data.
+# iPhone simulator and uploads screenshots. Demo UI tests run on separate runners.
 on:
   workflow_dispatch:
   push:
@@ -131,63 +131,138 @@ jobs:
           done
           ls -la screenshots
 
-      - name: UI test - demo mode screens (light + dark)
-        env:
-          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
-        run: |
-          set -euo pipefail
-          DEVICES=$(xcrun simctl list devices available -j)
-          pick() {
-            echo "$DEVICES" | jq -r --arg re "$1" \
-              '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test($re))][0].udid // empty'
-          }
-          UDID=$(pick '^iPhone 1[67] Pro$')
-          if [ -z "$UDID" ]; then UDID=$(pick '^iPhone'); fi
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
-          xcrun simctl ui "$UDID" content_size large || true
-          xcrun simctl ui "$UDID" increase_contrast disabled || true
-          mkdir -p screenshots/demo
-          cd iosApp
-          xcodebuild build-for-testing \
-            -project MeshExpressive.xcodeproj \
-            -scheme MeshExpressiveUITests \
-            -configuration Debug \
-            -destination "id=$UDID" \
-            -derivedDataPath "$PWD/build/ddt" \
-            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO
-          FAILED=0
-          for mode in light dark; do
-            xcrun simctl ui "$UDID" appearance "$mode"
-            rm -rf "build/demo-$mode.xcresult"
-            # Use the already-booted device rather than an XCTest clone, and
-            # leave time to report a stalled invocation and try the other mode.
-            echo "Running $mode UI test on simulator $UDID"
-            if ! python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], timeout=540))' \
-                xcodebuild test-without-building \
-                -project MeshExpressive.xcodeproj \
-                -scheme MeshExpressiveUITests \
-                -destination "id=$UDID" \
-                -derivedDataPath "$PWD/build/ddt" \
-                -parallel-testing-enabled NO \
-                -resultBundlePath "build/demo-$mode.xcresult"; then
-              xcrun simctl list devices | grep -F "$UDID" || true
-              echo "UI test failed or timed out in $mode mode" | tee -a ../screenshots/demo/failures.txt
-              FAILED=1
-            fi
-            mkdir -p "../screenshots/demo/$mode"
-            xcrun xcresulttool export attachments \
-              --path "build/demo-$mode.xcresult" \
-              --output-path "../screenshots/demo/$mode" || echo "attachment export failed ($mode)"
-          done
-          ls -laR ../screenshots/demo
-          exit $FAILED
-
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-simulator-screenshots
           path: screenshots
+          if-no-files-found: warn
+
+  demo-ui-tests:
+    name: Demo UI test (${{ matrix.appearance }})
+    runs-on: macos-15-intel
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
+    env:
+      DEMO_APPEARANCE: ${{ matrix.appearance }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Locate Xcode with the iOS 26 SDK
+        id: xcode
+        run: |
+          for xcode in /Applications/Xcode_26*.app; do
+            developer_dir="$xcode/Contents/Developer"
+            if DEVELOPER_DIR="$developer_dir" xcrun --sdk iphonesimulator --show-sdk-version | grep -Eq '^26\.'; then
+              echo "developer_dir=$developer_dir" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'Xcode with the iOS 26 simulator SDK is required.' >&2
+          exit 1
+
+      - name: Build ComposeApp Framework (iosX64, simulator)
+        run: |
+          BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
+            PLATFORM_NAME=iphonesimulator ARCHS=x86_64 ./gradlew \
+            :composeApp:linkDebugFrameworkIosX64 :composeApp:syncComposeResourcesForIos --no-daemon
+          # project.yml links this fixed path; put the simulator framework there.
+          mkdir -p composeApp/build/bin/iosArm64/releaseFramework
+          rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+          cp -R composeApp/build/bin/iosX64/debugFramework/ComposeApp.framework \
+            composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
+
+      - name: Generate Xcode Project
+        working-directory: iosApp
+        run: xcodegen generate --spec project-uitests.yml
+
+      - name: Prepare a dedicated simulator
+        id: simulator
+        timeout-minutes: 14
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p demo-diagnostics
+          xcrun simctl list devices available -j > demo-diagnostics/devices.json
+          UDID=$(jq -er '[.devices | to_entries[] | select(.key | test("iOS-26")) | .value[] | select(.name | test("^iPhone"))] | ((map(select(.name | test("^iPhone 1[67] Pro$"))) + .)[0].udid) // empty' demo-diagnostics/devices.json)
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance "$DEMO_APPEARANCE"
+          xcrun simctl ui "$UDID" content_size large
+          xcrun simctl ui "$UDID" increase_contrast disabled
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 || true
+
+      - name: Build and run demo UI test
+        timeout-minutes: 27
+        working-directory: iosApp
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing \
+            -project MeshExpressive.xcodeproj \
+            -scheme MeshExpressiveUITests \
+            -configuration Debug \
+            -destination "id=$UDID" \
+            -derivedDataPath "$PWD/build/ddt" \
+            ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO 2>&1 | tee ../demo-diagnostics/build-for-testing.log
+          xcrun simctl io "$UDID" screenshot ../demo-diagnostics/simulator-before-xctest.png || true
+          # Keep this limit below the step timeout so there is time to export diagnostics.
+          python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], timeout=720))' \
+            xcodebuild test-without-building \
+            -project MeshExpressive.xcodeproj \
+            -scheme MeshExpressiveUITests \
+            -destination "id=$UDID" \
+            -derivedDataPath "$PWD/build/ddt" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "build/demo.xcresult" 2>&1 | tee ../demo-diagnostics/xctest.log
+
+      - name: Collect demo diagnostics
+        if: ${{ always() && steps.simulator.outputs.udid != '' }}
+        timeout-minutes: 7
+        env:
+          DEVELOPER_DIR: ${{ steps.xcode.outputs.developer_dir }}
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          mkdir -p demo-diagnostics/attachments
+          xcrun simctl list devices > demo-diagnostics/final-devices.txt 2>&1 || true
+          xcrun simctl io "$UDID" screenshot demo-diagnostics/simulator-after-xctest.png || true
+          if [ -d iosApp/build/demo.xcresult ]; then
+            ditto -c -k --keepParent iosApp/build/demo.xcresult demo-diagnostics/demo.xcresult.zip || true
+            xcrun xcresulttool export attachments --path iosApp/build/demo.xcresult \
+              --output-path demo-diagnostics/attachments > demo-diagnostics/xcresult-export.log 2>&1 || true
+          else
+            echo 'XCTest did not produce a finalized result bundle.' > demo-diagnostics/xcresult-export.log
+          fi
+          python3 -c 'import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:], timeout=60))' \
+            xcrun simctl spawn "$UDID" log show --last 30m --style compact \
+            --predicate 'process == "testmanagerd" OR process CONTAINS "UITests-Runner" OR eventMessage CONTAINS "AX loaded"' \
+            > demo-diagnostics/simulator-xctest.log 2>&1 || true
+
+      - name: Upload demo diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-demo-${{ matrix.appearance }}
+          path: demo-diagnostics
           if-no-files-found: warn
