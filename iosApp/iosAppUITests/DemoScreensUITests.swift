@@ -62,21 +62,38 @@ final class DemoScreensUITests: XCTestCase {
         }
         snap("01-after-demo-tap")
         sleep(10)
-        let scheduleTab = app.buttons.matching(labelContains("Расписание")).firstMatch
-        if !scheduleTab.waitForExistence(timeout: 20) {
+        // The native dock calls the schedule tab “Уроки”; older builds used “Расписание”.
+        let scheduleTab = app.buttons.matching(
+            NSPredicate(format: "label IN %@", argumentArray: [["Уроки", "Расписание"]])
+        ).firstMatch
+        guard scheduleTab.waitForExistence(timeout: 20), scheduleTab.isHittable else {
             snap("01-demo-not-opened")
             attachAccessibility("01-demo-postcondition-accessibility", app)
-            XCTFail("Демо-режим не открыл вкладку расписания")
+            XCTFail("Демо-режим не открыл вкладку «Уроки»")
             return
         }
         snap("01-demo-home")
+        let scheduleTitle = scheduleTab.label
+        scheduleTab.tap()
+
+        // Check the weekly calendar's controls, not just the presence of the dock.
+        let nextWeek = app.descendants(matching: .any)
+            .matching(labelContains("Следующая неделя")).firstMatch
+        guard nextWeek.waitForExistence(timeout: 15) else {
+            snap("02-schedule-not-opened")
+            attachAccessibility("02-schedule-postcondition-accessibility", app)
+            XCTFail("После нажатия на вкладку «Уроки» не открылся календарь расписания")
+            return
+        }
 
         // Native dock tabs carry their titles as accessibility labels.
         var index = 2
-        for title in ["Расписание", "Оценки", "Домашние", "ДЗ", "Дневник", "Ещё", "Профиль", "Главная"] {
-            let tab = app.buttons.matching(labelContains(title)).firstMatch
-            guard tab.exists, tab.isHittable else { continue }
-            tab.tap()
+        for title in [scheduleTitle, "Оценки", "Домашние", "ДЗ", "Дневник", "Ещё", "Профиль", "Главная"] {
+            if title != scheduleTitle {
+                let tab = app.buttons.matching(labelContains(title)).firstMatch
+                guard tab.exists, tab.isHittable else { continue }
+                tab.tap()
+            }
             sleep(4)
             snap(String(format: "%02d-%@", index, title))
             index += 1
