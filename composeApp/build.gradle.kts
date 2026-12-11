@@ -178,7 +178,7 @@ if (System.getProperty("os.name").lowercase().contains("linux")) {
                                 SCRIPT_DIR="${'$'}(CDPATH= cd -- "${'$'}(dirname -- "${'$'}0")" && pwd)"
                                 APP_ROOT="${'$'}(dirname -- "${'$'}SCRIPT_DIR")"
                                 JAVA_BIN="${'$'}APP_ROOT/lib/runtime/bin/java"
-                                if [ ! -x "${'$'}JAVA_BIN" ]; then
+                                if [ ! -x "${'$'}JAVA_BIN" ] || ! "${'$'}JAVA_BIN" -version >/dev/null 2>&1; then
                                   JAVA_BIN="${'$'}(command -v java || true)"
                                 fi
                                 if [ -z "${'$'}JAVA_BIN" ] || [ ! -x "${'$'}JAVA_BIN" ]; then

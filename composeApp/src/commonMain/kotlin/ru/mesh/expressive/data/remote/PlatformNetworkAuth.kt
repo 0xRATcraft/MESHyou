@@ -94,6 +94,20 @@ interface DesktopOAuthServerHandle {
     fun stop()
 }
 
+private var activeDesktopOAuthServer: DesktopOAuthServerHandle? = null
+
+fun ensureDesktopOAuthServer(onCallbackReceived: (String) -> Unit = {}): DesktopOAuthServerHandle? {
+    activeDesktopOAuthServer?.let { return it }
+    val handle = startDesktopOAuthCallbackServer(onCallbackReceived)
+    activeDesktopOAuthServer = handle
+    return handle
+}
+
+fun stopDesktopOAuthServer() {
+    activeDesktopOAuthServer?.stop()
+    activeDesktopOAuthServer = null
+}
+
 /**
  * Чисто Kotlin UTF-8 URL-кодирование (RFC 3986 unreserved + опционально + для пробела).
  */

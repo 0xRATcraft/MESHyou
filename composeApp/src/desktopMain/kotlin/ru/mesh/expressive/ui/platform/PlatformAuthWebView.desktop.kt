@@ -59,7 +59,7 @@ actual fun PlatformAuthWebView(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "На Linux/Desktop авторизация открывается в вашем браузере. Если после входа браузер не перенаправил автоматически, вставьте адрес перенаправления (dnevnik-mes://... или gosuslugi-school://...) ниже.",
+                text = "На Linux/Windows авторизация открывается в вашем браузере. Если после входа браузер не перенаправил автоматически, вставьте адрес перенаправления (dnevnik-mes://..., diary-po://..., gosuslugi-school://... или dnevnik-myschool://...) ниже.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -67,7 +67,6 @@ actual fun PlatformAuthWebView(
             Button(
                 onClick = {
                     openExternalUrl(url)
-                    onOpenExternalBrowser()
                 },
                 shape = PillShape,
                 modifier = Modifier.fillMaxWidth()

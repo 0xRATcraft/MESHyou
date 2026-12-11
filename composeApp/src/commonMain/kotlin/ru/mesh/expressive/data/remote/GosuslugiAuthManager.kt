@@ -193,6 +193,7 @@ class GosuslugiAuthManager(
 
     suspend fun startAuthFlow(attemptGeneration: Long? = null): Result<Unit> {
         val authUrl = buildAuthUrl(attemptGeneration).getOrElse { return Result.failure(it) }
+        ensureDesktopOAuthServer()
         return openBrowserUrl(authUrl)
     }
 

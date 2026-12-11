@@ -39,6 +39,7 @@ import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.OAuthRedirectBus
+import ru.mesh.expressive.data.remote.ensureDesktopOAuthServer
 import ru.mesh.expressive.data.remote.ParsedUrl
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
@@ -859,6 +860,7 @@ class MeshMainViewModel(
             if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { uri ->
+                ensureDesktopOAuthServer()
                 _authWebViewUrl.value = uri.toString()
             }.onFailure { err ->
                 _oAuthError.value = err.message ?: "Не удалось подготовить страницу входа"

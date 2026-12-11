@@ -39,7 +39,6 @@ class OAuthManager(
 ) {
     private val registerMutex = Mutex()
     private val refreshMutex = Mutex()
-    private var desktopServerHandle: DesktopOAuthServerHandle? = null
 
     companion object {
         const val REDIRECT_URI = "dnevnik-mes://oauth2redirect"
@@ -286,16 +285,11 @@ class OAuthManager(
         }
     }
 
-    fun ensureDesktopCallbackServer(onCallback: (String) -> Unit = {}): DesktopOAuthServerHandle? {
-        desktopServerHandle?.let { return it }
-        val handle = startDesktopOAuthCallbackServer(onCallback)
-        desktopServerHandle = handle
-        return handle
-    }
+    fun ensureDesktopCallbackServer(onCallback: (String) -> Unit = {}): DesktopOAuthServerHandle? =
+        ensureDesktopOAuthServer(onCallback)
 
     fun stopDesktopCallbackServer() {
-        desktopServerHandle?.stop()
-        desktopServerHandle = null
+        stopDesktopOAuthServer()
     }
 
     suspend fun startAuthFlow(
