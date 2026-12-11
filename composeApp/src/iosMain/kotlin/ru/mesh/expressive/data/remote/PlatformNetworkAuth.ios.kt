@@ -17,6 +17,7 @@ import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSUUID
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.closeFile
 import platform.Foundation.create
@@ -78,8 +79,8 @@ actual fun secureRandomBytes(size: Int): ByteArray {
 }
 
 public interface IOSOAuthPresenter {
-    fun start(url: String, completion: IOSOAuthCompletion)
-    fun cancel()
+    fun start(url: String, attemptId: String, completion: IOSOAuthCompletion)
+    fun cancel(attemptId: String)
 }
 
 public interface IOSOAuthCompletion {
@@ -92,7 +93,8 @@ internal suspend fun openOAuthSession(url: String): Result<String> = withContext
     val presenter = iosOAuthPresenter
         ?: return@withContext Result.failure(IllegalStateException("Окно входа недоступно"))
     suspendCancellableCoroutine { continuation ->
-        presenter.start(url, object : IOSOAuthCompletion {
+        val attemptId = NSUUID().UUIDString
+        presenter.start(url, attemptId, object : IOSOAuthCompletion {
             override fun complete(redirectUrl: String?, errorMessage: String?) {
                 val result = if (redirectUrl != null) {
                     Result.success(redirectUrl)
@@ -102,7 +104,7 @@ internal suspend fun openOAuthSession(url: String): Result<String> = withContext
                 if (continuation.isActive) continuation.resume(result)
             }
         })
-        continuation.invokeOnCancellation { presenter.cancel() }
+        continuation.invokeOnCancellation { presenter.cancel(attemptId) }
     }
 }
 

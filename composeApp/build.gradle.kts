@@ -64,6 +64,10 @@ kotlin {
             implementation(libs.coil.network.ktor3)
         }
 
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+
         desktopMain.dependencies {
             val isWindowsBuild = findProperty("windowsBuild")?.toString()?.toBoolean() == true
             if (isWindowsBuild) {

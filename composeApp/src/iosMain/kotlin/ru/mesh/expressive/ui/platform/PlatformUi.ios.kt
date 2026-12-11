@@ -1,6 +1,7 @@
 package ru.mesh.expressive.ui.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import org.jetbrains.skia.Image
@@ -23,23 +24,17 @@ actual fun openExternalUrl(url: String) {
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
-    // No-op on iOS
+    IosBackHandlerEffect(enabled, onBack)
 }
 
 @Composable
 actual fun rememberImagePickerLauncher(onPicked: (pathOrUri: String?) -> Unit): () -> Unit {
-    return {
-        showPlatformToast("Выбор изображения пока недоступен на iOS")
-        onPicked(null)
-    }
+    return remember(onPicked) { { launchIosPhotoPicker(onPicked) } }
 }
 
 @Composable
 actual fun rememberFilePickerLauncher(onPicked: (PickedFile?) -> Unit): () -> Unit {
-    return {
-        showPlatformToast("Выбор файла пока недоступен на iOS")
-        onPicked(null)
-    }
+    return remember(onPicked) { { launchIosDocumentPicker(onPicked) } }
 }
 
 actual fun isAndroidPlatform(): Boolean = false

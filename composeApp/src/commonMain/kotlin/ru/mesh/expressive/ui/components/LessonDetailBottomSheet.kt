@@ -1052,7 +1052,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
 
         val rawVal = detailedMark?.value ?: lesson.rawMark
         val displayVal = when {
-            isPoint && isExpired -> if (lesson.mark != null && lesson.mark in 2..5) "${lesson.mark}" else "2"
+            isPoint && isExpired -> if ((lesson.mark ?: 0) > 0) "${lesson.mark}" else "2"
             !rawVal.isNullOrBlank() -> rawVal
             isPoint -> if (lesson.mark != null) "${lesson.mark}." else "•"
             lesson.mark != null -> "${lesson.mark}"
@@ -1060,7 +1060,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
         }
 
         val myMarkNumeric = when {
-            isPoint && isExpired -> if (lesson.mark != null && lesson.mark in 2..5) lesson.mark else 2
+            isPoint && isExpired -> if ((lesson.mark ?: 0) > 0) lesson.mark else 2
             else -> lesson.mark ?: displayVal.removeSuffix(".").toIntOrNull()
         }
 
@@ -1679,8 +1679,9 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     if (serverDistributions.isNotEmpty() || ranks.isEmpty()) emptyList()
                     else {
                         val counts = ranks.mapNotNull { r ->
-                            val m = if (r.lessonMark in 2..5) r.lessonMark else kotlin.math.round(r.averageMark).toInt()
-                            if (m in 2..5) m else null
+                            // Only real per-student marks for this work. The old fallback rounded the
+                            // student's average mark and presented it as a lesson mark (invented data).
+                            if (r.lessonMark in 2..5) r.lessonMark else null
                         }.groupingBy { it }.eachCount()
                         val total = counts.values.sum().coerceAtLeast(1)
                         counts.entries.sortedByDescending { it.key }.map { (markVal, cnt) ->
@@ -1761,7 +1762,11 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             val markVal = dist.markValue?.five ?: 0
                             val count = dist.numberOfStudents ?: 0
                             val pct = (dist.percentageOfStudents ?: 0).toFloat()
-                            val isMyGrade = myMarkNumeric != null && myMarkNumeric == markVal
+                            // `five` is the server's five-point conversion; `origin` is the mark as given.
+                            val originLabel = dist.markValue?.origin?.trim()?.takeIf { it.isNotEmpty() }
+                            val isMyGrade = myMarkNumeric != null && (
+                                if (originLabel != null) originLabel == myMarkNumeric.toString() else myMarkNumeric == markVal
+                                )
 
                             val (gradeBg, gradeFg) = when (markVal) {
                                 5 -> (if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight) to (if (isDark) ScoreGreenDark else ScoreGreenLight)
@@ -1793,7 +1798,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Text(
-                                                        text = "$markVal",
+                                                        text = originLabel ?: "$markVal",
                                                         style = MaterialTheme.typography.labelLarge,
                                                         fontWeight = FontWeight.Bold,
                                                         color = gradeFg

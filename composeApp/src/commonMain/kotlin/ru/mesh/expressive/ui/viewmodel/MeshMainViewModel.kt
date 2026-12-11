@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -38,6 +39,7 @@ import ru.mesh.expressive.data.remote.CdzResultUrl
 import ru.mesh.expressive.data.remote.GitHubReleaseInfo
 import ru.mesh.expressive.data.remote.GitHubUpdateManager
 import ru.mesh.expressive.data.remote.OAuthRedirectBus
+import ru.mesh.expressive.data.remote.ParsedUrl
 import ru.mesh.expressive.data.remote.RegionRegistry
 import ru.mesh.expressive.data.remote.StudentCardDTO
 import ru.mesh.expressive.data.remote.StudentCardQrDTO
@@ -214,6 +216,9 @@ class MeshMainViewModel(
 
     private val _themeMode = MutableStateFlow(sessionManager.themeMode)
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    private val _visualStyle = MutableStateFlow(sessionManager.visualStyle)
+    val visualStyle: StateFlow<String> = _visualStyle.asStateFlow()
 
     private val _isAmoledDark = MutableStateFlow(sessionManager.isAmoledDark)
     val isAmoledDark: StateFlow<Boolean> = _isAmoledDark.asStateFlow()
@@ -603,17 +608,13 @@ class MeshMainViewModel(
                 .minus(30, DateTimeUnit.DAY)
                 .toString()
             val monthAvgs = subjects.mapNotNull { subj ->
-                val valid = subj.marks.filter { m ->
+                val recentMarks = subj.marks.filter { m ->
                     val d = m.date.take(10)
-                    d.length == 10 && d >= monthAgoStr && m.effectiveValue in 1..5
+                    d.length == 10 && d >= monthAgoStr
                 }
-                if (valid.isEmpty()) return@mapNotNull null
-                if (weighted) {
-                    val sumW = valid.sumOf { it.weight.coerceAtLeast(1.0) }
-                    if (sumW > 0.0) valid.sumOf { it.effectiveValue * it.weight.coerceAtLeast(1.0) } / sumW else null
-                } else {
-                    valid.map { it.effectiveValue.toDouble() }.average()
-                }
+                // Same rules as the Marks screen (weights are not inflated to 1.0 any more).
+                val local = ru.mesh.expressive.data.model.MarkScale.average(recentMarks, weighted)
+                if (local.hasValue) local.value else null
             }.filter { it > 0.0 }
             if (monthAvgs.isNotEmpty()) {
                 return@combine monthAvgs.average()
@@ -796,12 +797,21 @@ class MeshMainViewModel(
 
     fun selectRegion(rgn: Int, customUrl: String? = sessionManager.customRegionUrl) {
         val prevRgn = sessionManager.selectedRegionId
+        val prevCustomUrl = sessionManager.customRegionUrl
+        val wasLoggedIn = sessionManager.isLoggedIn
+        val customRegionUrlChanged = rgn == RegionRegistry.REGION_CUSTOM &&
+            customUrl != null &&
+            RegionRegistry.normalizeBaseUrl(customUrl) != RegionRegistry.normalizeBaseUrl(prevCustomUrl)
+        val regionChanged = prevRgn != rgn || customRegionUrlChanged
+        if (regionChanged) {
+            resetOAuthState()
+        }
         if (customUrl != null) {
             sessionManager.customRegionUrl = customUrl
         }
         sessionManager.selectedRegionId = rgn
         _selectedRegion.value = sessionManager.getActiveRegion()
-        if (prevRgn != rgn && sessionManager.isLoggedIn) {
+        if (regionChanged && wasLoggedIn) {
             sessionManager.clearSessionIdentity(clearProfileId = true)
             sessionManager.clearCache()
             repository.loadCachedData()
@@ -817,16 +827,36 @@ class MeshMainViewModel(
     private val _authWebViewUrl = MutableStateFlow<String?>(null)
     val authWebViewUrl: StateFlow<String?> = _authWebViewUrl.asStateFlow()
 
+    private var oauthJob: Job? = null
+    private var oauthCallbackConsumed = false
+    private var oauthRequestGeneration = sessionManager.oauthAttemptGeneration
+
+    private fun cancelOAuthRequest(clearAttempt: Boolean = true): Long {
+        oauthRequestGeneration += 1
+        val generation = oauthRequestGeneration
+        sessionManager.oauthAttemptGeneration = generation
+        oauthJob?.cancel()
+        oauthJob = null
+        if (clearAttempt) {
+            sessionManager.oauthState = null
+            sessionManager.oauthCodeVerifier = null
+            oauthCallbackConsumed = false
+        }
+        return generation
+    }
+
     fun prepareAuthWebViewUrl(useEsia: Boolean = true) {
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
         _authWebViewUrl.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.buildAuthUrl()
+                gosuslugiAuthManager.buildAuthUrl(attemptGeneration = generation)
             } else {
-                oauthManager.buildAuthUrl(useEsia = useEsia)
+                oauthManager.buildAuthUrl(useEsia = useEsia, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { uri ->
                 _authWebViewUrl.value = uri.toString()
@@ -837,14 +867,17 @@ class MeshMainViewModel(
     }
 
     fun startOAuthLogin(useEsia: Boolean = true) {
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        _authWebViewUrl.value = null
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.startAuthFlow()
+                gosuslugiAuthManager.startAuthFlow(attemptGeneration = generation)
             } else {
-                oauthManager.startAuthFlow(useEsia = useEsia)
+                oauthManager.startAuthFlow(useEsia = useEsia, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             if (res.isFailure) {
                 _isOAuthLoading.value = false
                 _oAuthError.value = res.exceptionOrNull()?.message ?: "Не удалось открыть браузер для авторизации"
@@ -852,15 +885,21 @@ class MeshMainViewModel(
         }
     }
 
-    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}) {
+    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}): Boolean {
+        if (oauthCallbackConsumed) return true
+        val state = ParsedUrl.parse(uriString).getQueryParameter("state")
+        if (state.isNullOrBlank() || state != sessionManager.oauthState) return false
+        oauthCallbackConsumed = true
+        val generation = cancelOAuthRequest(clearAttempt = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider || uriString.startsWith("gosuslugi-school://")) {
-                gosuslugiAuthManager.handleAuthRedirect(uriString)
+                gosuslugiAuthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             } else {
-                oauthManager.handleAuthRedirect(uriString)
+                oauthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { token ->
                 val safeToken = token.takeIf { it.isNotBlank() }
@@ -869,15 +908,19 @@ class MeshMainViewModel(
                     saveAuthToken(safeToken)
                     onSuccess()
                 } else {
+                    oauthCallbackConsumed = false
                     _oAuthError.value = "Сервер не вернул токен МЭШ"
                 }
             }.onFailure { err ->
+                oauthCallbackConsumed = false
                 _oAuthError.value = err.message ?: "Ошибка авторизации"
             }
         }
+        return true
     }
 
     fun resetOAuthState() {
+        cancelOAuthRequest()
         _isOAuthLoading.value = false
         _oAuthError.value = null
         _authWebViewUrl.value = null
@@ -1481,6 +1524,12 @@ class MeshMainViewModel(
     fun setThemeMode(mode: String) {
         sessionManager.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setVisualStyle(style: String) {
+        val normalized = if (style == "MONOCHROME") "MONOCHROME" else "CLASSIC"
+        sessionManager.visualStyle = normalized
+        _visualStyle.value = normalized
     }
 
     fun toggleAmoledDark(enabled: Boolean) {
@@ -2296,6 +2345,7 @@ class MeshMainViewModel(
     }
 
     fun clearCache() {
+        resetOAuthState()
         viewModelScope.launch {
             platformClearWebCookies()
             repository.logout()
@@ -2312,6 +2362,7 @@ class MeshMainViewModel(
     }
 
     fun logout() {
+        resetOAuthState()
         platformClearWebCookies()
         repository.logout()
         sessionManager.authCookies = null
@@ -2561,7 +2612,7 @@ class MeshMainViewModel(
             subject = mark.subject,
             subjectId = mark.subjectId,
             date = mark.date,
-            mark = if (mark.value in 2..5) mark.value else null,
+            mark = mark.value.takeIf { it > 0 },
             rawMark = mark.rawValue,
             isPoint = mark.isPoint,
             pointDate = mark.pointDate,
