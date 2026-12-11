@@ -50,6 +50,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
     val subjectAcademicRanks by viewModel.subjectAcademicRanks.collectAsState()
     val isSubjectRankLoading by viewModel.isSubjectRankLoading.collectAsState()
     val ratingPeriodMode by viewModel.ratingPeriodMode.collectAsState()
+    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
     var showGpaInfoDialog by remember { mutableStateOf(false) }
 
     val rawRanks = remember(selectedRatingSubjectId, ratingPeriodMode, subjectAcademicRanks, semesterAcademicRanks, academicRanks) {
@@ -505,7 +506,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
 
                             Surface(
                                 shape = PillShape,
-                                color = if (rankItem.averageMark >= 4.5) ScoreGreenContainer else MaterialTheme.colorScheme.surfaceVariant
+                                color = if (rankItem.averageMark >= fiveColorThreshold.toDouble()) ScoreGreenContainer else MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 val markFormatted = formatDecimal(rankItem.averageMark, 2)
                                 Text(
@@ -513,7 +514,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (rankItem.averageMark >= 4.5) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (rankItem.averageMark >= fiveColorThreshold.toDouble()) ScoreGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

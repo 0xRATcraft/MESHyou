@@ -386,6 +386,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     private val base = "https://school.mos.ru/"
 
     suspend fun createStudentWork(
+        ejPrefix: String = "api/ej",
         token: String,
         profileId: Long,
         subsystem: String = "familymp",
@@ -393,7 +394,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     ): ApiResponse<JsonElement> = executeMeshRequest(
         client = client,
         method = HttpMethod.Post,
-        rawUrl = "${base}api/ej/attachments/v1/student_work",
+        rawUrl = "$base${ejPrefix.trim('/')}/attachments/v1/student_work",
         headersMap = mapOf(
             "Authorization" to token,
             "Profile-id" to profileId.toString(),
@@ -403,15 +404,16 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     )
 
     suspend fun updateStudentWorkVariant(
+        ejPrefix: String = "api/ej",
         token: String,
         profileId: Long,
         subsystem: String = "familymp",
         studentWorkId: Long,
-        body: StudentWorkVariantRequest
+        body: JsonObject
     ): ApiResponse<Unit> = executeMeshRequest(
         client = client,
         method = HttpMethod.Put,
-        rawUrl = "${base}api/ej/attachments/v1/student_work/$studentWorkId/variant",
+        rawUrl = "$base${ejPrefix.trim('/')}/attachments/v1/student_work/$studentWorkId/variant",
         headersMap = mapOf(
             "Authorization" to token,
             "Profile-id" to profileId.toString(),
@@ -421,6 +423,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     )
 
     suspend fun getStudentWorkStorageAccess(
+        ejPrefix: String = "api/ej",
         token: String,
         profileId: Long,
         subsystem: String = "familymp",
@@ -428,7 +431,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     ): ApiResponse<StudentWorkTokenDTO> = executeMeshRequest(
         client = client,
         method = HttpMethod.Post,
-        rawUrl = "${base}api/ej/attachments/v1/files/by_student_work/$studentWorkId/storage_access",
+        rawUrl = "$base${ejPrefix.trim('/')}/attachments/v1/files/by_student_work/$studentWorkId/storage_access",
         headersMap = mapOf(
             "Authorization" to token,
             "Profile-id" to profileId.toString(),
@@ -437,6 +440,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     )
 
     suspend fun attachStudentWorkFiles(
+        ejPrefix: String = "api/ej",
         token: String,
         profileId: Long,
         subsystem: String = "familymp",
@@ -445,7 +449,7 @@ class MeshStudentWorkApi(private val client: HttpClient) {
     ): ApiResponse<JsonElement> = executeMeshRequest(
         client = client,
         method = HttpMethod.Post,
-        rawUrl = "${base}api/ej/attachments/v1/files/by_student_work/$studentWorkId",
+        rawUrl = "$base${ejPrefix.trim('/')}/attachments/v1/files/by_student_work/$studentWorkId",
         headersMap = mapOf(
             "Authorization" to token,
             "Profile-id" to profileId.toString(),

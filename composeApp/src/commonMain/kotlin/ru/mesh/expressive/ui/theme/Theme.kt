@@ -10,6 +10,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -132,6 +134,7 @@ fun MeshExpressiveTheme(
     appFontId: String = APP_FONT_SYSTEM,
     appFontScale: Float = 1.0f,
     appFontWeightDelta: Int = 0,
+    sfProHeadingsEnabled: Boolean? = null,
     content: @Composable () -> Unit
 ) {
     val effectiveDarkTheme = darkTheme
@@ -210,9 +213,22 @@ fun MeshExpressiveTheme(
         )
     }
 
+    val sfProHeadingsPref by AppFontPreferences.sfProHeadings.collectAsState()
+    val effectiveSfProHeadings = sfProHeadingsEnabled ?: sfProHeadingsPref
+
     val fontFamily = appFontFamily(appFontId, appFontWeightDelta)
-    val typography = remember(fontFamily, appFontScale, appFontWeightDelta) {
-        buildAppTypography(fontFamily, appFontScale, appFontWeightDelta)
+    val headingFontFamily = if (effectiveSfProHeadings) {
+        appFontFamily(APP_FONT_SF_PRO, appFontWeightDelta)
+    } else {
+        null
+    }
+    val typography = remember(fontFamily, headingFontFamily, appFontScale, appFontWeightDelta) {
+        buildAppTypography(
+            fontFamily = fontFamily,
+            fontScale = appFontScale,
+            fontWeightDelta = appFontWeightDelta,
+            headingFontFamily = headingFontFamily
+        )
     }
 
     @OptIn(ExperimentalMaterial3Api::class)

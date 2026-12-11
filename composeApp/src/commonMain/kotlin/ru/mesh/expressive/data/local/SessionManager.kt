@@ -393,6 +393,14 @@ class SessionManager(
         get() = settings.getFloat("gpa_target_score", 4.60f)
         set(value) = settings.putFloat("gpa_target_score", value)
 
+    var fiveColorThreshold: Float
+        get() = settings.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
+        set(value) = settings.putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f))
+
+    var fiveColorThreshold: Float
+        get() = settings.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
+        set(value) = settings.putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f))
+
     var serverRoundingLimit3: Float
         get() = settings.getFloat("server_rounding_limit_3", 2.60f)
         set(value) = settings.putFloat("server_rounding_limit_3", value)
@@ -480,6 +488,10 @@ class SessionManager(
     var appFontWeightDelta: Int
         get() = settings.getInt("app_font_weight_delta", 0).coerceIn(-100, 200)
         set(value) = settings.putInt("app_font_weight_delta", value.coerceIn(-100, 200))
+
+    var sfProHeadingsEnabled: Boolean
+        get() = settings.getBoolean("sf_pro_headings_enabled", false)
+        set(value) = settings.putBoolean("sf_pro_headings_enabled", value)
 
     var widgetFontId: String
         get() = settings.getString("widget_font_id", "SYSTEM")

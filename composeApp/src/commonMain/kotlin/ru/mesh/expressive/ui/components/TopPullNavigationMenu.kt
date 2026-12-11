@@ -392,6 +392,8 @@ fun TopPullNavigationMenu(
         val panelShape = RectangleShape
         val opaqueContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
         val scrollBottomModifier = Modifier.nestedScroll(panelNestedScroll)
+        val isGlassMenu = LocalBlurredWallpaper.current.bitmap != null
+        val menuGlassShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
         Surface(
             modifier = Modifier
@@ -403,8 +405,8 @@ fun TopPullNavigationMenu(
                     translationY = h - maxD
                     alpha = if (state.pendingOpen && !state.hasMeasured) 0f else 1f
                 },
-            shape = panelShape,
-            color = opaqueContainerColor,
+            shape = if (isGlassMenu) menuGlassShape else panelShape,
+            color = if (isGlassMenu) Color.Transparent else opaqueContainerColor,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -419,7 +421,15 @@ fun TopPullNavigationMenu(
                             state.hasMeasured = true
                         }
                     }
-                    .background(opaqueContainerColor)
+                    .then(
+                        if (isGlassMenu) {
+                            Modifier
+                                .cardBackdropBlur(menuGlassShape)
+                                .background(opaqueContainerColor.copy(alpha = 0.48f))
+                        } else {
+                            Modifier.background(opaqueContainerColor)
+                        }
+                    )
             ) {
                 val headerDragVelocityTracker = remember { VelocityTracker() }
                 Box(
@@ -456,7 +466,9 @@ fun TopPullNavigationMenu(
                     TopMenuProfileHeader(
                         profile = profile,
                         activeGpa = activeGpa,
-                        opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                        opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                            alpha = if (isGlassMenu) 0.56f else 1f
+                        ),
                         onProfileClick = {
                             coroutineScope.launch { state.close() }
                             onOpenSettings()
@@ -522,13 +534,15 @@ fun TopPullNavigationMenu(
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .windowInsetsTopHeight(WindowInsets.statusBars)
-                .background(opaqueContainerColor)
-        )
+        if (!isGlassMenu) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(opaqueContainerColor)
+            )
+        }
     }
 }
 
@@ -546,10 +560,20 @@ fun TopPullMenuPanelBody(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val isGlassMenu = LocalBlurredWallpaper.current.bitmap != null
+    val panelGlassShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(opaqueSurfaceColor)
+            .then(
+                if (isGlassMenu) {
+                    Modifier
+                        .cardBackdropBlur(panelGlassShape)
+                        .background(opaqueSurfaceColor.copy(alpha = 0.52f))
+                } else {
+                    Modifier.background(opaqueSurfaceColor)
+                }
+            )
     ) {
         Box(
             modifier = Modifier
@@ -561,7 +585,9 @@ fun TopPullMenuPanelBody(
             TopMenuProfileHeader(
                 profile = profile,
                 activeGpa = activeGpa,
-                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                opaqueSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                    alpha = if (isGlassMenu) 0.56f else 1f
+                ),
                 onProfileClick = onProfileClick,
                 onOpenConfig = onOpenMenuConfig,
                 onCloseClick = onCloseClick
@@ -772,10 +798,12 @@ private fun TopMenuTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+    val isGlassMenu = LocalBlurredWallpaper.current.bitmap != null
+    val containerColor = when {
+        isSelected && isGlassMenu -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+        isGlassMenu -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
     }
     val iconBoxColor = if (isSelected) {
         MaterialTheme.colorScheme.primary.copy(alpha = 1f)

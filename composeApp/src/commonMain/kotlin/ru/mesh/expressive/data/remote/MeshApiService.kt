@@ -791,7 +791,8 @@ class MeshFamilyMobileApi(private val client: HttpClient) {
         profileId: Long,
         subsystem: String = "familymp",
         clientType: String = "diary-mobile",
-        homeworkId: Long
+        homeworkId: Long,
+        type: String = "OO"
     ): ApiResponse<Unit> = executeMeshRequest(
         client = client,
         method = HttpMethod.Post,
@@ -801,7 +802,8 @@ class MeshFamilyMobileApi(private val client: HttpClient) {
             "Profile-Id" to profileId.toString(),
             "x-mes-subsystem" to subsystem,
             "client-type" to clientType
-        )
+        ),
+        queryParams = listOf("type" to type)
     )
 
     suspend fun markHomeworkUndone(
@@ -809,7 +811,8 @@ class MeshFamilyMobileApi(private val client: HttpClient) {
         profileId: Long,
         subsystem: String = "familymp",
         clientType: String = "diary-mobile",
-        homeworkId: Long
+        homeworkId: Long,
+        type: String = "OO"
     ): ApiResponse<Unit> = executeMeshRequest(
         client = client,
         method = HttpMethod.Delete,
@@ -819,7 +822,8 @@ class MeshFamilyMobileApi(private val client: HttpClient) {
             "Profile-Id" to profileId.toString(),
             "x-mes-subsystem" to subsystem,
             "client-type" to clientType
-        )
+        ),
+        queryParams = listOf("type" to type)
     )
 
     suspend fun getMarks(
@@ -1305,7 +1309,7 @@ class MeshRatingApi(private val client: HttpClient) {
         subsystem: String = "familymp",
         clientType: String = "diary-mobile",
         personId: String,
-        classUnitId: Long,
+        classUnitId: Long?,
         date: String,
         subjectId: Long? = null
     ): ApiResponse<List<ClassRankPersonItem>> = executeMeshRequest(
@@ -1319,7 +1323,7 @@ class MeshRatingApi(private val client: HttpClient) {
         ),
         queryParams = listOf(
             "personId" to personId,
-            "classUnitId" to classUnitId.toString(),
+            "classUnitId" to classUnitId?.toString(),
             "date" to date,
             "subjectId" to subjectId?.toString()
         )

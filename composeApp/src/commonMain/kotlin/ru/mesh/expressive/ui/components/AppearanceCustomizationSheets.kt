@@ -107,6 +107,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -141,6 +142,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.mesh.expressive.data.model.DashboardBlockType
+import ru.mesh.expressive.ui.theme.AppFontPreferences
 import ru.mesh.expressive.ui.theme.MeshExpressiveTheme
 import ru.mesh.expressive.ui.viewmodel.MainTab
 import kotlin.math.roundToInt
@@ -1193,6 +1195,41 @@ fun WallpaperSettingsCard(
                 onValueChange = onBlurChange
             )
         }
+    }
+}
+
+@Composable
+fun SfProHeadingsToggleRow(
+    modifier: Modifier = Modifier
+) {
+    val sfProHeadings by AppFontPreferences.sfProHeadings.collectAsState()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { AppFontPreferences.setSfProHeadings(!sfProHeadings) }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "SF Pro для заголовков",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Использовать SF Pro для заголовков поверх основного шрифта",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        ExpressiveSwitch(
+            checked = sfProHeadings,
+            onCheckedChange = { AppFontPreferences.setSfProHeadings(it) }
+        )
     }
 }
 

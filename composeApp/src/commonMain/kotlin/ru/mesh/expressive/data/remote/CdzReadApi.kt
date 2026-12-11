@@ -143,7 +143,7 @@ internal class CdzReadApi(
     suspend fun startAttempt(
         challenge: String,
         headers: Map<String, String>,
-        body: String
+        body: String? = null
     ): ApiResponse<String> = executeRaw(
         method = HttpMethod.Post,
         url = "$base/webtests/exam/rest/secure/challenge/$challenge/start-attempt",

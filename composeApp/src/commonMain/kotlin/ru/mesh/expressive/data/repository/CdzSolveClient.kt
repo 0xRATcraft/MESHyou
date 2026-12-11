@@ -231,6 +231,8 @@ class CdzSolveClient private constructor(
             put("X-Mes-Subsystem", "testw")
             put("Origin", BASE)
             put("Referer", referer)
+            val sharingKey = param("sharing_key")
+            if (sharingKey.isNotBlank()) put("Sharing-key", sharingKey)
             if (jar.isNotEmpty()) put("Cookie", CdzCookieJar.header(jar))
         }
         val response = api.refresh(
@@ -269,6 +271,8 @@ class CdzSolveClient private constructor(
             put("X-Mes-Subsystem", "testw")
             put("Origin", BASE)
             put("Referer", referer)
+            val sharingKey = param("sharing_key")
+            if (sharingKey.isNotBlank()) put("Sharing-key", sharingKey)
             if (jar.isNotEmpty()) put("Cookie", CdzCookieJar.header(jar))
         }
     }
@@ -316,46 +320,82 @@ class CdzSolveClient private constructor(
 
     suspend fun startAttempt(challenge: String): JsonObject =
         withContext(Dispatchers.IO) {
-            val personId = sessionManager.personId.takeIf { it > 0L }
-                ?: sessionManager.studentId.takeIf { it > 0L }
-                ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
-                ?: jar["obr_id"]?.toLongOrNull()
-                ?: auth?.userId?.toLongOrNull()
-                ?: 0L
-            val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
-            val actorFromUrl = runCatching {
-                urlDecodeUtf8(param("actor"))
-            }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
-            val actorStr = actorFromUrl ?: buildJsonObject {
-                put("objectType", "Agent")
-                put("account", buildJsonObject { put("name", "$regionCode:$personId") })
-            }.toString()
+            val rawActor = param("actor")
+            val rawActivityId = param("activityId")
             val regParam = param("registration")
-            val activityIdParam = param("activityId").ifBlank { "$BASE/exam/challenge/$challenge" }
             val contextParam = param("context")
-            val isCorrupted = challenge.isBlank() || actorStr.isBlank() ||
-                regParam.isBlank() || activityIdParam.isBlank() || contextParam.isBlank()
-            val body = buildJsonObject {
-                put("actorParam", actorStr)
-                put("registrationParam", regParam)
-                put("activityIdParam", activityIdParam)
-                put(
-                    "resultOverviewUrl",
-                    "$BASE/exam/challenge/$challenge/attempt/{attemptId}"
-                )
-                put(
-                    "resultManagementUrl",
-                    "$BASE/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
-                )
-                put("context", contextParam)
-                put("contextCorrupted", isCorrupted)
-            }.toString()
-            val response = withSessionRetry {
-                api.startAttempt(
-                    challenge = challenge,
-                    headers = headers(pageUrl),
-                    body = body
-                )
+            val hasAnyLrsParam = rawActor.isNotBlank() || rawActivityId.isNotBlank() ||
+                regParam.isNotBlank() || contextParam.isNotBlank()
+
+            val lrsBody: String? = if (hasAnyLrsParam) {
+                val personId = sessionManager.personId.takeIf { it > 0L }
+                    ?: sessionManager.studentId.takeIf { it > 0L }
+                    ?: sessionManager.profileId.toLongOrNull()?.takeIf { it > 0L }
+                    ?: jar["obr_id"]?.toLongOrNull()
+                    ?: auth?.userId?.toLongOrNull()
+                    ?: 0L
+                val regionCode = RegionRegistry.currentRegion.rgn.takeIf { it > 0 } ?: 77
+                val actorFromUrl = runCatching {
+                    urlDecodeUtf8(rawActor)
+                }.getOrNull()?.trim()?.takeIf { it.startsWith("{") }
+                val actorStr = actorFromUrl ?: buildJsonObject {
+                    put("objectType", "Agent")
+                    put("account", buildJsonObject { put("name", "$regionCode:$personId") })
+                }.toString()
+                val activityIdParam = rawActivityId.ifBlank { "$BASE/exam/challenge/$challenge" }
+                val isCorrupted = challenge.isBlank() || actorStr.isBlank() ||
+                    regParam.isBlank() || activityIdParam.isBlank() || contextParam.isBlank()
+                buildJsonObject {
+                    put("actorParam", actorStr)
+                    put("registrationParam", regParam)
+                    put("activityIdParam", activityIdParam)
+                    put(
+                        "resultOverviewUrl",
+                        "$BASE/webtests/exam/challenge/$challenge/attempt/{attemptId}"
+                    )
+                    put(
+                        "resultManagementUrl",
+                        "$BASE/webtests/exam/challenge/$challenge/context/{assignmentContextId}/attempt/{attemptId}"
+                    )
+                    put("context", contextParam)
+                    put("contextCorrupted", isCorrupted)
+                }.toString()
+            } else {
+                null
+            }
+
+            var response = withSessionRetry {
+                if (lrsBody != null) {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = "application/json"),
+                        body = lrsBody
+                    )
+                } else {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = null),
+                        body = null
+                    )
+                }
+            }
+            if (!response.isSuccessful && lrsBody != null && (response.code() == 422 || response.code() == 500)) {
+                response = withSessionRetry {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = null),
+                        body = null
+                    )
+                }
+            }
+            if (!response.isSuccessful && (response.code() == 422 || response.code() == 500)) {
+                response = withSessionRetry {
+                    api.startAttempt(
+                        challenge = challenge,
+                        headers = headers(pageUrl, contentType = "application/json"),
+                        body = "{}"
+                    )
+                }
             }
             if (!response.isSuccessful) {
                 val errDetail = response.errorBodyString()
