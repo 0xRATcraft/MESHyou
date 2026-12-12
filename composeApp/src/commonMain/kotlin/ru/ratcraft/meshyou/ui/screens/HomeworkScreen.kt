@@ -51,10 +51,14 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 import ru.ratcraft.meshyou.ui.platform.showPlatformToast
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import ru.ratcraft.meshyou.data.model.HomeworkAttachmentItem
 import ru.ratcraft.meshyou.data.model.HomeworkItem
 import ru.ratcraft.meshyou.data.model.LessonMaterialItem
+import ru.ratcraft.meshyou.plugin.HomeworkHookItem
+import ru.ratcraft.meshyou.plugin.PluginHooks
 import ru.ratcraft.meshyou.ui.components.ExpressiveEmptyState
 import ru.ratcraft.meshyou.ui.components.ExpressiveHomeworkSegmentCard
 import ru.ratcraft.meshyou.ui.components.ExpressivePullToRefreshBox
@@ -166,7 +170,25 @@ fun HomeworkContent(
         }
     }
 
-    val entries = remember(filteredList, filter, todayIso) {
+    var pluginPriority by remember { mutableStateOf(listOf<String>()) }
+    LaunchedEffect(filteredList) {
+        pluginPriority = withContext(Dispatchers.Default) {
+            runCatching {
+                PluginHooks.homeworkOrder(
+                    filteredList.map { hw ->
+                        HomeworkHookItem(
+                            id = hw.id,
+                            subject = hw.subject,
+                            dueDate = hw.rawTargetDate.ifBlank { hw.rawDueDate }.ifBlank { hw.dueDate },
+                            isDone = hw.isDone
+                        )
+                    }
+                )
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    val entries = remember(filteredList, filter, todayIso, pluginPriority) {
         if (filteredList.isEmpty()) {
             emptyList()
         } else if (filter == "На завтра" || filter == "На сегодня") {
@@ -228,8 +250,12 @@ fun HomeworkContent(
             }
             buildList {
                 orderedGroups.forEachIndexed { gIdx, (groupKey, rawItems) ->
-                    val groupItems = rawItems.sortedWith(
-                        compareBy<HomeworkItem> { it.isDone }.thenBy { it.subject }
+                    val groupItems = PluginHooks.applyOrder(
+                        rawItems.sortedWith(
+                            compareBy<HomeworkItem> { it.isDone }.thenBy { it.subject }
+                        ),
+                        pluginPriority,
+                        HomeworkItem::id
                     )
                     val first = groupItems.first()
                     val iso = first.rawTargetDate.ifBlank { first.rawDueDate }.substringBefore("T").trim()
