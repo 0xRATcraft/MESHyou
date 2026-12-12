@@ -9,3 +9,14 @@ local.properties
 Thumbs.db
 iosApp/MeshExpressive.xcodeproj/
 iosApp/build/
+
+# Секреты и ключи подписи — никогда не коммитить
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+*.p8
+keystore.properties
+signing.properties
