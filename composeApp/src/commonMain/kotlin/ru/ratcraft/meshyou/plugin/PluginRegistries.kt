@@ -50,6 +50,17 @@ object PluginRegistries {
             }
         }
 
+    /** Команды из `contributes.commands`: (плагин, название, id команды). */
+    fun commands(
+        registry: PluginRegistry = PluginManager.loadRegistry()
+    ): List<Triple<String, String, String>> =
+        registry.plugins.filter { it.enabled }.flatMap { plugin ->
+            val manifest = PluginManager.installedManifest(plugin) ?: return@flatMap emptyList()
+            manifest.contributes.commands.map { command ->
+                Triple(plugin.id, plugin.name, command)
+            }
+        }
+
     /** Формулы расчёта оценок, которые может применить калькулятор. */
     fun formulas(
         registry: PluginRegistry = PluginManager.loadRegistry()

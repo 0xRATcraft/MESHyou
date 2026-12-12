@@ -95,6 +95,15 @@ object PluginRuntimeHost {
             PluginSandbox.EVENT_TIMEOUT_MS
         )
 
+    /** Команда из `contributes.commands` (§8.3 ТЗ): `onCommand(id, args)`. */
+    fun callCommand(pluginId: String, commandId: String): PluginCallResult =
+        call(
+            pluginId,
+            "onCommand",
+            """{"id":"${escape(commandId)}","settings":${settingsJson(pluginId)}}""",
+            PluginSandbox.EVENT_TIMEOUT_MS
+        )
+
     fun call(pluginId: String, function: String, argsJson: String, timeoutMs: Long): PluginCallResult {
         val loaded = load(pluginId) ?: return PluginCallResult.Failure("Плагин не найден или отключён")
         val engine = loaded.engine ?: return PluginCallResult.EngineUnavailable

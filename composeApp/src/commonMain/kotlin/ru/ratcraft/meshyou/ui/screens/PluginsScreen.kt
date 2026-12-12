@@ -188,6 +188,19 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                 widgetsByPlugin = remember(registry) {
                     PluginRegistries.widgets(registry).groupBy { it.pluginId }
                 },
+                commandsByPlugin = remember(registry) {
+                    PluginRegistries.commands(registry)
+                        .groupBy { it.first }
+                        .mapValues { entry -> entry.value.map { it.third } }
+                },
+                onCommand = { plugin, command ->
+                    message = when (val result = PluginRuntimeHost.callCommand(plugin.id, command)) {
+                        is PluginCallResult.Success -> "Команда «$command» выполнена"
+                        is PluginCallResult.Failure -> "Ошибка команды: ${result.message}"
+                        PluginCallResult.EngineUnavailable ->
+                            "Движок плагинов не подключён в этой сборке"
+                    }
+                },
                 onInstallFile = {
                     val path = pickPluginArchive()
                     if (path == null) {
@@ -412,11 +425,13 @@ private fun InstalledList(
     plugins: List<InstalledPlugin>,
     catalog: PluginCatalog?,
     widgetsByPlugin: Map<String, List<PluginWidgetEntry>>,
+    commandsByPlugin: Map<String, List<String>>,
     onInstallFile: () -> Unit,
     onToggle: (InstalledPlugin, Boolean) -> Unit,
     onDelete: (InstalledPlugin) -> Unit,
     onSettings: (InstalledPlugin) -> Unit,
     onResetCrashes: (InstalledPlugin) -> Unit,
+    onCommand: (InstalledPlugin, String) -> Unit,
     onPreview: (PluginWidgetEntry) -> Unit
 ) {
     Column {
@@ -468,14 +483,20 @@ private fun InstalledList(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = plugin.enabled, onCheckedChange = { onToggle(plugin, it) })
                             Spacer(Modifier.width(12.dp))
-                            widgetsByPlugin[plugin.id]?.let { widgets ->
-                                widgets.forEach { widget ->
-                                    TextButton(onClick = { onPreview(widget) }) {
-                                        Text(if (widgets.size == 1) "Предпросмотр" else widget.title)
+                                widgetsByPlugin[plugin.id]?.let { widgets ->
+                                    widgets.forEach { widget ->
+                                        TextButton(onClick = { onPreview(widget) }) {
+                                            Text(if (widgets.size == 1) "Предпросмотр" else widget.title)
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                    }
+                                }
+                                commandsByPlugin[plugin.id]?.forEach { command ->
+                                    TextButton(onClick = { onCommand(plugin, command) }) {
+                                        Text(command)
                                     }
                                     Spacer(Modifier.width(4.dp))
                                 }
-                            }
                             TextButton(onClick = { onSettings(plugin) }) { Text("Настройки") }
                             if (plugin.crashes > 0) {
                                 Spacer(Modifier.width(4.dp))

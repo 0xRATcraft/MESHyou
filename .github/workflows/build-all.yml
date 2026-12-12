@@ -444,6 +444,7 @@ jobs:
             --sign "$MACOS_SIGN_IDENTITY" "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           hdiutil detach "$MNT" -quiet
+          rm -f "$DMG"
           hdiutil convert rw.dmg -format UDZO -o "$DMG"
           rm -f rw.dmg "$DMG.sha256"
           cd out && shasum -a 256 "MESHyou-${VERSION}-macos-${VARIANT}.dmg" > "MESHyou-${VERSION}-macos-${VARIANT}.dmg.sha256"
@@ -497,7 +498,18 @@ jobs:
           sudo apt-get install -y libfuse2 file
 
       - name: Build DEB and app image
-        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true $PLUGINS_PROP --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Gradle attempt $attempt"
+            if ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true $PLUGINS_PROP --no-daemon --stacktrace; then
+              exit 0
+            fi
+            echo "::warning::Gradle attempt $attempt failed, retrying"
+            sleep 20
+          done
+          echo "::error::Gradle build failed after 3 attempts"
+          exit 1
 
       - name: Build AppImage with appimagetool
         run: |
