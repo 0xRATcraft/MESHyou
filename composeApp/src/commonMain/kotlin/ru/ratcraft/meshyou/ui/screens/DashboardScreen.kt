@@ -1282,7 +1282,9 @@ private fun DashboardBlockItemContent(
 @Composable
 private fun DashboardPluginWidgetsCard(onNavigate: (MainTab) -> Unit) {
     val revision by PluginEvents.revision.collectAsState()
-    val widgets = remember(revision) { PluginRegistries.widgets() }
+    val widgets = remember(revision) {
+        PluginRegistries.widgets().filter { it.dashboardAllowed }
+    }
     if (widgets.isEmpty()) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {

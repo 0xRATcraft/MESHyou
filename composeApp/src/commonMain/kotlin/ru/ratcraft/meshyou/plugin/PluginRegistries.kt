@@ -7,7 +7,9 @@ data class PluginWidgetEntry(
     val widgetId: String,
     val title: String,
     val size: String,
-    val refreshMs: Long
+    val refreshMs: Long,
+    /** Право `ui.dashboard`: без него виджет нельзя ставить на дашборд. */
+    val dashboardAllowed: Boolean = true
 )
 
 /**
@@ -34,7 +36,8 @@ object PluginRegistries {
                     widgetId = widget.id,
                     title = widget.title.ifBlank { plugin.name },
                     size = widget.size,
-                    refreshMs = widget.refreshMs
+                    refreshMs = widget.refreshMs,
+                    dashboardAllowed = "ui.dashboard" in manifest.permissions
                 )
             }
         }
