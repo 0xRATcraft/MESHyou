@@ -10,6 +10,31 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+// Версия приложения для проверки обновлений: берётся из versionName ниже,
+// чтобы не держать её вручную в коде на каждой платформе.
+val appVersionName: String = Regex("""versionName\s*=\s*"([^"]+)"""")
+    .find(project.file("build.gradle.kts").readText())
+    ?.groupValues?.get(1)
+    ?: "0.0.0"
+
+val generateAppVersion = tasks.register("generateAppVersion") {
+    val outDir = layout.buildDirectory.dir("generated/appVersion")
+    val version = appVersionName
+    outputs.dir(outDir)
+    doLast {
+        val dir = outDir.get().asFile.resolve("ru/ratcraft/meshyou/generated")
+        dir.mkdirs()
+        dir.resolve("AppVersion.kt").writeText(
+            """
+            package ru.ratcraft.meshyou.generated
+
+            /** Сгенерировано из versionName в composeApp/build.gradle.kts. */
+            const val APP_VERSION_NAME: String = "$version"
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -36,6 +61,11 @@ kotlin {
 
     sourceSets {
         val desktopMain by getting
+
+        commonMain {
+            // Сгенерированный APP_VERSION_NAME — единая версия для всех платформ.
+            kotlin.srcDir(generateAppVersion)
+        }
 
         androidMain.dependencies {
             implementation(compose.preview)
@@ -194,6 +224,7 @@ compose.desktop {
             }
             macOS {
                 bundleID = "ru.ratcraft.meshyou.desktop"
+                iconFile.set(project.file("src/desktopMain/resources/icon.icns"))
             }
         }
     }
@@ -201,6 +232,11 @@ compose.desktop {
 
 tasks.withType<JavaExec>().configureEach {
     environment("_JAVA_AWT_WM_NONREPARENTING", "1")
+}
+
+// Компиляция должна видеть сгенерированный AppVersion.kt.
+tasks.matching { it.name.startsWith("compile") && it.name.contains("Kotlin") }.configureEach {
+    dependsOn(generateAppVersion)
 }
 
 if (System.getProperty("os.name").lowercase().contains("linux")) {

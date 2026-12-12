@@ -36,18 +36,31 @@ class GitHubUpdateManager(
 
     suspend fun checkForUpdates(): GitHubReleaseInfo? = withContext(Dispatchers.IO) {
         try {
-            val response = httpClient.get("https://api.github.com/repos/$GITHUB_REPO/releases/latest") {
+            val response = httpClient.get("https://api.github.com/repos/$GITHUB_REPO/releases?per_page=30") {
                 header("User-Agent", "MESHyou-KMP")
                 header("Accept", "application/vnd.github+json")
             }
 
             if (response.status.isSuccess()) {
-                val responseText = response.bodyAsText()
-                val json = meshJson.parseToJsonElement(responseText).jsonObject
-                val tagName = json["tag_name"]?.jsonPrimitive?.content ?: ""
-                val name = json["name"]?.jsonPrimitive?.content ?: tagName
-                val body = json["body"]?.jsonPrimitive?.content ?: ""
-                val htmlUrl = json["html_url"]?.jsonPrimitive?.content
+                val releases = meshJson.parseToJsonElement(response.bodyAsText()).jsonArray
+                    .mapNotNull { runCatching { it.jsonObject }.getOrNull() }
+                    .filter { it["draft"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() != true }
+                // Берём реально максимальную версию: /releases/latest может указывать
+                // на старый релиз, если новые помечены prerelease — из-за этого
+                // приложение предлагало «обновиться» на более старую сборку.
+                val best = releases.maxWithOrNull(
+                    Comparator { left, right ->
+                        compareVersions(
+                            left["tag_name"]?.jsonPrimitive?.content ?: "",
+                            right["tag_name"]?.jsonPrimitive?.content ?: ""
+                        )
+                    }
+                ) ?: return@withContext null
+
+                val tagName = best["tag_name"]?.jsonPrimitive?.content ?: ""
+                val name = best["name"]?.jsonPrimitive?.content ?: tagName
+                val body = best["body"]?.jsonPrimitive?.content ?: ""
+                val htmlUrl = best["html_url"]?.jsonPrimitive?.content
                     ?: "https://github.com/$GITHUB_REPO/releases/latest"
 
                 var apkDownloadUrl: String? = null
@@ -55,7 +68,7 @@ class GitHubUpdateManager(
                 var winExeUrl: String? = null
                 var winZipUrl: String? = null
                 var linuxUrl: String? = null
-                val assets = json["assets"]?.jsonArray
+                val assets = best["assets"]?.jsonArray
                 if (assets != null) {
                     for (elem in assets) {
                         val asset = elem.jsonObject
@@ -90,24 +103,28 @@ class GitHubUpdateManager(
         null
     }
 
-    fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
-        try {
-            val cleanRemote = remoteTag.trim().removePrefix("v").removePrefix("V")
-            val cleanCurrent = currentVersion.trim().removePrefix("v").removePrefix("V")
-            val rParts = cleanRemote.split(".").mapNotNull { it.toIntOrNull() }
-            val cParts = cleanCurrent.split(".").mapNotNull { it.toIntOrNull() }
+    private fun parseVersionParts(tag: String): List<Int> =
+        tag.trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .split('.', '-', '+', '_')
+            .mapNotNull { it.toIntOrNull() }
+            .ifEmpty { listOf(0) }
 
-            val maxLen = maxOf(rParts.size, cParts.size)
-            for (i in 0 until maxLen) {
-                val r = rParts.getOrElse(i) { 0 }
-                val c = cParts.getOrElse(i) { 0 }
-                if (r > c) return true
-                if (r < c) return false
-            }
-        } catch (_: Exception) {
+    private fun compareVersions(remoteTag: String, currentVersion: String): Int {
+        val rParts = parseVersionParts(remoteTag)
+        val cParts = parseVersionParts(currentVersion)
+        val maxLen = maxOf(rParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (r != c) return r.compareTo(c)
         }
-        return false
+        return 0
     }
+
+    fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean =
+        compareVersions(remoteTag, currentVersion) > 0
 
     suspend fun downloadUpdate(
         downloadUrl: String,
