@@ -33,7 +33,25 @@ data class PluginContributes(
     val locales: List<PluginLocaleDecl> = emptyList(),
     val notificationRules: List<String> = emptyList(),
     val commands: List<String> = emptyList(),
-    val searchProviders: List<String> = emptyList()
+    val searchProviders: List<String> = emptyList(),
+    val settings: PluginSettingsDecl = PluginSettingsDecl()
+)
+
+@Serializable
+data class PluginSettingsDecl(
+    val fields: List<PluginSettingField> = emptyList()
+)
+
+@Serializable
+data class PluginSettingField(
+    val key: String = "",
+    val type: String = "string",
+    val title: String = "",
+    val description: String? = null,
+    val default: String? = null,
+    val options: List<String> = emptyList(),
+    val min: Double? = null,
+    val max: Double? = null
 )
 
 @Serializable

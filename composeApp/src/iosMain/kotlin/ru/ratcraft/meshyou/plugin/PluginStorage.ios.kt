@@ -12,6 +12,16 @@ import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fwrite
+import platform.posix.memset
+import platform.zlib.ZLIB_VERSION
+import platform.zlib.Z_BUF_ERROR
+import platform.zlib.Z_NO_FLUSH
+import platform.zlib.Z_OK
+import platform.zlib.Z_STREAM_END
+import platform.zlib.inflate
+import platform.zlib.inflateEnd
+import platform.zlib.inflateInit2_
+import platform.zlib.z_stream
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun pluginRootDir(): String {
@@ -114,3 +124,59 @@ actual fun fsReadBytes(path: String): ByteArray? {
 }
 
 actual fun pickPluginArchive(): String? = null
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun fsWriteBytes(path: String, bytes: ByteArray): Boolean {
+    val parent = path.substringBeforeLast('/', "")
+    if (parent.isNotEmpty()) fsEnsureDir(parent)
+    val file = fopen(path, "wb") ?: return false
+    return try {
+        if (bytes.isEmpty()) return true
+        val written = bytes.usePinned { pinned ->
+            fwrite(pinned.addressOf(0), 1.convert(), bytes.size.convert(), file)
+        }
+        written.toLong() == bytes.size.toLong()
+    } finally {
+        fclose(file)
+    }
+}
+
+/** Распаковка raw DEFLATE через zlib (доступен в Kotlin/Native на Apple). */
+@OptIn(ExperimentalForeignApi::class)
+actual fun inflateRaw(data: ByteArray): ByteArray? {
+    if (data.isEmpty()) return ByteArray(0)
+    return try {
+        memScoped {
+            val stream = alloc<z_stream>()
+            memset(stream.ptr, 0, sizeOf<z_stream>().convert())
+            if (inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream>().convert()) != Z_OK) {
+                return@memScoped null
+            }
+            try {
+                val output = mutableListOf<ByteArray>()
+                val buffer = ByteArray(64 * 1024)
+                data.usePinned { inputPinned ->
+                    stream.next_in = inputPinned.addressOf(0).reinterpret()
+                    stream.avail_in = data.size.convert()
+                    buffer.usePinned { outputPinned ->
+                        while (true) {
+                            stream.next_out = outputPinned.addressOf(0).reinterpret()
+                            stream.avail_out = buffer.size.convert()
+                            val code = inflate(stream.ptr, Z_NO_FLUSH)
+                            val produced = buffer.size - stream.avail_out.toInt()
+                            if (produced > 0) output += buffer.copyOf(produced)
+                            if (code == Z_STREAM_END) break
+                            if (code != Z_OK && code != Z_BUF_ERROR) return@memScoped null
+                            if (code == Z_BUF_ERROR && produced == 0) break
+                        }
+                    }
+                }
+                output.fold(ByteArray(0)) { acc, part -> acc + part }
+            } finally {
+                inflateEnd(stream.ptr)
+            }
+        }
+    } catch (_: Throwable) {
+        null
+    }
+}

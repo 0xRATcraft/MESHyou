@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -15,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,6 +44,7 @@ import ru.ratcraft.meshyou.plugin.PluginLayout
 import ru.ratcraft.meshyou.plugin.PluginManager
 import ru.ratcraft.meshyou.plugin.PluginManifest
 import ru.ratcraft.meshyou.plugin.PluginRegistry
+import ru.ratcraft.meshyou.plugin.PluginSettingsStore
 import ru.ratcraft.meshyou.plugin.fsDelete
 import ru.ratcraft.meshyou.plugin.joinPath
 import ru.ratcraft.meshyou.plugin.pickPluginArchive
@@ -59,6 +65,7 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     var pendingManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var pendingArchive by remember { mutableStateOf<String?>(null) }
     var pendingSha by remember { mutableStateOf<String?>(null) }
+    var settingsManifest by remember { mutableStateOf<PluginManifest?>(null) }
 
     val scope = rememberCoroutineScope()
     val catalogService = remember { PluginCatalogService() }
@@ -116,6 +123,10 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                 onDelete = { plugin ->
                     PluginManager.uninstall(plugin.id)
                     reload()
+                },
+                onSettings = { plugin ->
+                    settingsManifest = PluginManager.installedManifest(plugin)
+                    if (settingsManifest == null) message = "Не удалось прочитать манифест плагина"
                 }
             )
         } else {
@@ -178,6 +189,80 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
             }
         )
     }
+
+    settingsManifest?.let { manifest ->
+        PluginSettingsDialog(manifest) { settingsManifest = null }
+    }
+}
+
+@Composable
+private fun PluginSettingsDialog(manifest: PluginManifest, onDismiss: () -> Unit) {
+    val fields = manifest.contributes.settings.fields
+    val initial = remember(manifest.id) { PluginSettingsStore.load(manifest.id) }
+    val values = remember(manifest.id) {
+        mutableStateMapOf<String, String>().apply {
+            fields.forEach { field ->
+                put(field.key, initial[field.key] ?: field.default.orEmpty())
+            }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Настройки «${manifest.name}»") },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                if (fields.isEmpty()) {
+                    Text("У плагина нет настроек", style = MaterialTheme.typography.bodyMedium)
+                }
+                fields.forEach { field ->
+                    val current = values[field.key].orEmpty()
+                    Text(
+                        field.title.ifBlank { field.key },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    field.description?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    when (field.type) {
+                        "boolean" -> Switch(
+                            checked = current.equals("true", ignoreCase = true),
+                            onCheckedChange = { values[field.key] = it.toString() }
+                        )
+                        "enum" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            field.options.forEach { option ->
+                                TextButton(onClick = { values[field.key] = option }) {
+                                    Text(if (option == current) "✓ $option" else option)
+                                }
+                            }
+                        }
+                        else -> OutlinedTextField(
+                            value = current,
+                            onValueChange = { values[field.key] = it },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                PluginSettingsStore.save(manifest.id, values.toMap())
+                onDismiss()
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
@@ -195,7 +280,8 @@ private fun InstalledList(
     catalog: PluginCatalog?,
     onInstallFile: () -> Unit,
     onToggle: (InstalledPlugin, Boolean) -> Unit,
-    onDelete: (InstalledPlugin) -> Unit
+    onDelete: (InstalledPlugin) -> Unit,
+    onSettings: (InstalledPlugin) -> Unit
 ) {
     Column {
         Button(onClick = onInstallFile) { Text("Установить из файла (.myp)") }
@@ -226,6 +312,8 @@ private fun InstalledList(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = plugin.enabled, onCheckedChange = { onToggle(plugin, it) })
                             Spacer(Modifier.width(12.dp))
+                            TextButton(onClick = { onSettings(plugin) }) { Text("Настройки") }
+                            Spacer(Modifier.width(8.dp))
                             TextButton(onClick = { onDelete(plugin) }) { Text("Удалить") }
                         }
                     }

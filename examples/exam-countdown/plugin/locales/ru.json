@@ -1,0 +1,11 @@
+{
+  "ru.ratcraft.exam-countdown.title": "До экзамена",
+  "ru.ratcraft.exam-countdown.empty": "Экзаменов пока нет",
+  "ru.ratcraft.exam-countdown.today": "Сегодня",
+  "ru.ratcraft.exam-countdown.tomorrow": "Завтра",
+  "ru.ratcraft.exam-countdown.days.one": "день",
+  "ru.ratcraft.exam-countdown.days.few": "дня",
+  "ru.ratcraft.exam-countdown.days.many": "дней",
+  "ru.ratcraft.exam-countdown.room": "Каб.",
+  "ru.ratcraft.exam-countdown.open": "Открыть экзамены"
+}

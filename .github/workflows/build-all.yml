@@ -25,9 +25,16 @@ concurrency:
 
 jobs:
   android:
-    name: Android APK
+    name: Android APK (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugins, noplugins]
+    env:
+      PLUGINS_PROP: ${{ matrix.variant == 'noplugins' && '-PpluginsEnabled=false' || '' }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -69,9 +76,9 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ "$SIGNED_APK" = "1" ]; then
-            ./gradlew :composeApp:assembleRelease --no-daemon --stacktrace
+            ./gradlew :composeApp:assembleRelease $PLUGINS_PROP --no-daemon --stacktrace
           else
-            ./gradlew :composeApp:assembleDebug --no-daemon --stacktrace
+            ./gradlew :composeApp:assembleDebug $PLUGINS_PROP --no-daemon --stacktrace
           fi
 
       - name: Resolve version
@@ -79,7 +86,7 @@ jobs:
         run: |
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "artifact=MESHyou-${VERSION}-android.apk" >> "$GITHUB_OUTPUT"
+          echo "artifact=MESHyou-${VERSION}-android-${VARIANT}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Normalize APK name
         run: |
@@ -106,9 +113,16 @@ jobs:
             ${{ steps.version.outputs.artifact }}.sha256
 
   ios:
-    name: iOS Unsigned IPA
+    name: iOS Unsigned IPA (${{ matrix.variant }})
     runs-on: macos-15-intel
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugins, noplugins]
+    env:
+      PLUGINS_PROP: ${{ matrix.variant == 'noplugins' && '-PpluginsEnabled=false' || '' }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -128,7 +142,7 @@ jobs:
         run: |
           BUILT_PRODUCTS_DIR="$PWD/iosApp/build" CONTENTS_FOLDER_PATH=resources \
             PLATFORM_NAME=iphoneos ARCHS=arm64 ./gradlew \
-            :composeApp:linkDebugFrameworkIosArm64 :composeApp:syncComposeResourcesForIos --no-daemon
+            :composeApp:linkDebugFrameworkIosArm64 :composeApp:syncComposeResourcesForIos $PLUGINS_PROP --no-daemon
           mkdir -p composeApp/build/bin/iosArm64/releaseFramework
           rm -rf composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
           cp -R composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework \
@@ -167,7 +181,7 @@ jobs:
         id: version
         run: |
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          IPA="MESHyou-${VERSION}-ios.ipa"
+          IPA="MESHyou-${VERSION}-ios-${VARIANT}.ipa"
           mkdir -p build/ipa/Payload
           cp -R iosApp/build/MeshExpressive.xcarchive/Products/Applications/MeshExpressive.app build/ipa/Payload/
           (cd build/ipa && zip -qry "../$IPA" Payload)
@@ -183,9 +197,16 @@ jobs:
             build/${{ steps.version.outputs.artifact }}.sha256
 
   desktop-windows:
-    name: Windows MSI + EXE
+    name: Windows MSI + EXE (${{ matrix.variant }})
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugins, noplugins]
+    env:
+      PLUGINS_PROP: ${{ matrix.variant == 'noplugins' && '-PpluginsEnabled=false' || '' }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -216,7 +237,7 @@ jobs:
 
       - name: Build MSI, EXE and app image
         shell: pwsh
-        run: .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true --no-daemon --stacktrace
+        run: .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true $env:PLUGINS_PROP --no-daemon --stacktrace
 
       - name: Collect artifacts
         id: collect
@@ -237,14 +258,14 @@ jobs:
             Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notlike "*MESHyou.exe" }
           foreach ($f in $packages) {
             $ext = $f.Extension.TrimStart('.').ToLower()
-            Copy-Item $f.FullName "out/MESHyou-$version-$ext.$ext"
+            Copy-Item $f.FullName "out/MESHyou-$version-$ext-$env:VARIANT.$ext"
           }
 
           $appDir = Get-ChildItem -Path $buildRoot -Recurse -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -eq "MESHyou" -and $_.FullName -match "binaries" } |
             Select-Object -First 1
           if ($appDir) {
-            Compress-Archive -Path $appDir.FullName -DestinationPath "out/MESHyou-$version-windows.zip" -Force
+            Compress-Archive -Path $appDir.FullName -DestinationPath "out/MESHyou-$version-windows-$env:VARIANT.zip" -Force
           }
 
           Get-ChildItem out -File | ForEach-Object {
@@ -295,9 +316,16 @@ jobs:
           path: out/*
 
   desktop-macos:
-    name: macOS DMG
+    name: macOS DMG (${{ matrix.variant }})
     runs-on: macos-15-intel
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugins, noplugins]
+    env:
+      PLUGINS_PROP: ${{ matrix.variant == 'noplugins' && '-PpluginsEnabled=false' || '' }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -311,7 +339,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build DMG
-        run: ./gradlew :composeApp:packageDmg --no-daemon --stacktrace
+        run: ./gradlew :composeApp:packageDmg $PLUGINS_PROP --no-daemon --stacktrace
 
       - name: Collect DMG
         run: |
@@ -319,7 +347,7 @@ jobs:
           mkdir -p out
           DMG=$(find composeApp/build/compose/binaries/main/dmg -name '*.dmg' | head -n1 || true)
           if [ -z "$DMG" ]; then echo '::error::DMG not produced'; exit 1; fi
-          cp "$DMG" "out/MESHyou-${VERSION}-macos.dmg"
+          cp "$DMG" "out/MESHyou-${VERSION}-macos-${VARIANT}.dmg"
 
       - name: Prepare macOS signing certificate
         env:
@@ -382,7 +410,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          DMG="out/MESHyou-${VERSION}-macos.dmg"
+          DMG="out/MESHyou-${VERSION}-macos-${VARIANT}.dmg"
           rm -f rw.dmg
           hdiutil convert "$DMG" -format UDRW -o rw.dmg >/dev/null
           MNT=$(mktemp -d)
@@ -399,13 +427,13 @@ jobs:
           hdiutil detach "$MNT" -quiet
           hdiutil convert rw.dmg -format UDZO -o "$DMG"
           rm -f rw.dmg "$DMG.sha256"
-          cd out && shasum -a 256 "MESHyou-${VERSION}-macos.dmg" > "MESHyou-${VERSION}-macos.dmg.sha256"
+          cd out && shasum -a 256 "MESHyou-${VERSION}-macos-${VARIANT}.dmg" > "MESHyou-${VERSION}-macos-${VARIANT}.dmg.sha256"
 
       - name: Verify macOS signature
         if: env.SIGN_MACOS == '1'
         run: |
           VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
-          DMG="out/MESHyou-${VERSION}-macos.dmg"
+          DMG="out/MESHyou-${VERSION}-macos-${VARIANT}.dmg"
           hdiutil convert "$DMG" -format UDRO -o verify.dmg >/dev/null
           MNT=$(mktemp -d)
           hdiutil attach verify.dmg -mountpoint "$MNT" -nobrowse -quiet
@@ -421,9 +449,16 @@ jobs:
           path: out/*
 
   desktop-linux:
-    name: Linux DEB + AppImage
+    name: Linux DEB + AppImage (${{ matrix.variant }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plugins, noplugins]
+    env:
+      PLUGINS_PROP: ${{ matrix.variant == 'noplugins' && '-PpluginsEnabled=false' || '' }}
+      VARIANT: ${{ matrix.variant }}
     steps:
       - uses: actions/checkout@v4
 
@@ -443,7 +478,7 @@ jobs:
           sudo apt-get install -y libfuse2 file
 
       - name: Build DEB and app image
-        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true --no-daemon --stacktrace
+        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true $PLUGINS_PROP --no-daemon --stacktrace
 
       - name: Build AppImage with appimagetool
         run: |
@@ -481,8 +516,8 @@ jobs:
 
           mkdir -p out
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run --no-appstream \
-            "$APPDIR" "out/MESHyou-${VERSION}-linux.AppImage"
-          chmod +x "out/MESHyou-${VERSION}-linux.AppImage"
+            "$APPDIR" "out/MESHyou-${VERSION}-linux-${VARIANT}.AppImage"
+          chmod +x "out/MESHyou-${VERSION}-linux-${VARIANT}.AppImage"
           ls -la out
 
       - name: Collect artifacts
@@ -494,15 +529,15 @@ jobs:
 
           DEB=$(find "$ROOT" -type f -name '*.deb' | head -n1 || true)
           if [ -n "$DEB" ]; then
-            cp "$DEB" "out/MESHyou-${VERSION}-linux.deb"
+            cp "$DEB" "out/MESHyou-${VERSION}-linux-${VARIANT}.deb"
           else
             echo "::warning::DEB пакет не найден"
           fi
 
           APPIMG=$(find "$ROOT" -type f -iname '*.AppImage' | head -n1 || true)
           if [ -n "$APPIMG" ]; then
-            cp "$APPIMG" "out/MESHyou-${VERSION}-linux.AppImage"
-            chmod +x "out/MESHyou-${VERSION}-linux.AppImage"
+            cp "$APPIMG" "out/MESHyou-${VERSION}-linux-${VARIANT}.AppImage"
+            chmod +x "out/MESHyou-${VERSION}-linux-${VARIANT}.AppImage"
           else
             echo "::warning::AppImage не найден"
           fi

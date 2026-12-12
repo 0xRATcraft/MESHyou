@@ -1,0 +1,4 @@
+8ec252ccbb19472a20c92266f02e5f35f03edd4399b0608f05a0c2efde779cac  plugin/exam-countdown-1.0.0.myp
+b649dfcb5864628558da107a774bc38f23c958d0bb1927c8a035c81d55e433a3  catalog/icons/ru.ratcraft.exam-countdown.png
+f1ca0b226c480f645ca4e1e07972ca446bddc43fc06631fb0cc20e96bf29f463  catalog/screenshots/ru.ratcraft.exam-countdown/light.png
+d297d8ecf26b2baabcfbf7bf74a96fab361064347dea6e9907909638811c705c  catalog/screenshots/ru.ratcraft.exam-countdown/dark.png

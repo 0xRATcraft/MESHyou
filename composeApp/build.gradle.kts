@@ -12,6 +12,7 @@ plugins {
 
 // Версия приложения для проверки обновлений: берётся из versionName ниже,
 // чтобы не держать её вручную в коде на каждой платформе.
+val pluginsEnabled: Boolean = (findProperty("pluginsEnabled") ?: "true").toString().toBoolean()
 val appVersionName: String = Regex("""versionName\s*=\s*"([^"]+)"""")
     .find(project.file("build.gradle.kts").readText())
     ?.groupValues?.get(1)
@@ -20,6 +21,7 @@ val appVersionName: String = Regex("""versionName\s*=\s*"([^"]+)"""")
 val generateAppVersion = tasks.register("generateAppVersion") {
     val outDir = layout.buildDirectory.dir("generated/appVersion")
     val version = appVersionName
+    val pluginsFlag = pluginsEnabled
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("ru/ratcraft/meshyou/generated")
@@ -30,6 +32,7 @@ val generateAppVersion = tasks.register("generateAppVersion") {
 
             /** Сгенерировано из versionName в composeApp/build.gradle.kts. */
             const val APP_VERSION_NAME: String = "$version"
+            const val PLUGINS_ENABLED: Boolean = $pluginsFlag
             """.trimIndent() + "\n"
         )
     }

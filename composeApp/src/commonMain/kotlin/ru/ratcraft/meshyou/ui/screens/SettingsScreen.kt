@@ -164,15 +164,18 @@ fun SettingsScreen(
     }
 
     val settingsTabs: List<Pair<String, String>> = remember {
-        listOf(
-            "GENERAL" to "Общее",
-            "APPEARANCE" to "Вид",
-            "STUDY" to "Учёба",
-            "AI" to "ИИ",
-            "NOTIFICATIONS" to "Уведомления",
-            "WIDGETS" to "Виджеты",
-            "PLUGINS" to "Плагины"
-        )
+        buildList {
+            add("GENERAL" to "Общее")
+            add("APPEARANCE" to "Вид")
+            add("STUDY" to "Учёба")
+            add("AI" to "ИИ")
+            add("NOTIFICATIONS" to "Уведомления")
+            add("WIDGETS" to "Виджеты")
+            // В сборке без плагинов вкладки нет вовсе.
+            if (ru.ratcraft.meshyou.generated.PLUGINS_ENABLED) {
+                add("PLUGINS" to "Плагины")
+            }
+        }
     }
     var selectedSettingsTab by remember { mutableStateOf(settingsTabs.first()) }
     val pendingSettingsTab by viewModel.pendingSettingsTab.collectAsState()

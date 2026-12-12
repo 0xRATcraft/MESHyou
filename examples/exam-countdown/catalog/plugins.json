@@ -1,0 +1,28 @@
+{
+  "updated_at": "2026-12-12",
+  "plugins_count": 1,
+  "plugins": [
+    {
+      "id": "ru.ratcraft.exam-countdown",
+      "name": "До экзамена",
+      "version": "1.0.0",
+      "author": "ratcraft",
+      "description": "Виджет на дашборде показывает ближайший экзамен: предмет, дату, время, кабинет и сколько дней осталось.",
+      "icon": "https://gitflic.ru/project/ratcraft/meshyou-plugins/blob/raw?file=icons/ru.ratcraft.exam-countdown.png",
+      "download_url": "https://gitflic.ru/project/ratcraft/meshyou-plugins/blob/raw?file=packages/ru.ratcraft.exam-countdown/exam-countdown-1.0.0.myp",
+      "size_bytes": 10660,
+      "sha256": "8ec252ccbb19472a20c92266f02e5f35f03edd4399b0608f05a0c2efde779cac",
+      "api_version": 1,
+      "min_app_version": "2.10.0",
+      "category": "widgets",
+      "tags": ["экзамены", "виджет", "учёба"],
+      "permissions": ["data.exams.read", "ui.dashboard", "ui.strings", "ui.locale"],
+      "updated_at": "2026-12-12",
+      "verified": false,
+      "screenshots": [
+        "https://gitflic.ru/project/ratcraft/meshyou-plugins/blob/raw?file=screenshots/ru.ratcraft.exam-countdown/light.png",
+        "https://gitflic.ru/project/ratcraft/meshyou-plugins/blob/raw?file=screenshots/ru.ratcraft.exam-countdown/dark.png"
+      ]
+    }
+  ]
+}

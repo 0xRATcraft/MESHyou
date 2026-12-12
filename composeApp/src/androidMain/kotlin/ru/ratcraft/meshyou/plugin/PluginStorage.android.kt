@@ -48,3 +48,35 @@ actual fun fsFileSize(path: String): Long = File(path).length()
 actual fun fsReadBytes(path: String): ByteArray? = runCatching { File(path).readBytes() }.getOrNull()
 
 actual fun pickPluginArchive(): String? = null
+
+actual fun fsWriteBytes(path: String, bytes: ByteArray): Boolean = runCatching {
+    val file = java.io.File(path)
+    file.parentFile?.mkdirs()
+    file.writeBytes(bytes)
+    true
+}.getOrDefault(false)
+
+actual fun inflateRaw(data: ByteArray): ByteArray? {
+    if (data.isEmpty()) return ByteArray(0)
+    return try {
+        val inflater = java.util.zip.Inflater(true)
+        try {
+            inflater.setInput(data)
+            val output = java.io.ByteArrayOutputStream(data.size * 2)
+            val buffer = ByteArray(64 * 1024)
+            while (!inflater.finished()) {
+                val read = inflater.inflate(buffer)
+                if (read == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) return null
+                } else {
+                    output.write(buffer, 0, read)
+                }
+            }
+            output.toByteArray()
+        } finally {
+            inflater.end()
+        }
+    } catch (_: Exception) {
+        null
+    }
+}

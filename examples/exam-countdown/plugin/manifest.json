@@ -1,0 +1,52 @@
+{
+  "id": "ru.ratcraft.exam-countdown",
+  "name": "До экзамена",
+  "version": "1.0.0",
+  "author": "ratcraft",
+  "description": "Виджет показывает ближайший экзамен: предмет, дату, время, кабинет и сколько дней осталось.",
+  "license": "MIT",
+  "apiVersion": 1,
+  "minAppVersion": "2.10.0",
+  "entry": "main.js",
+  "icon": "assets/icon.png",
+  "permissions": [
+    "data.exams.read",
+    "ui.dashboard",
+    "ui.strings",
+    "ui.locale"
+  ],
+  "settings": [
+    {
+      "key": "showDate",
+      "type": "boolean",
+      "title": "Показывать дату и время",
+      "default": true
+    },
+    {
+      "key": "showRoom",
+      "type": "boolean",
+      "title": "Показывать кабинет",
+      "default": true
+    }
+  ],
+  "contributes": {
+    "widgets": [
+      {
+        "id": "exam-countdown",
+        "title": "До экзамена",
+        "size": "medium",
+        "refreshMs": 60000
+      }
+    ],
+    "strings": {
+      "files": ["locales/ru.json"]
+    },
+    "locales": [
+      {
+        "code": "en",
+        "name": "English",
+        "file": "locales/en.json"
+      }
+    ]
+  }
+}

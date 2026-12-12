@@ -47,6 +47,8 @@ expect fun fsFileSize(path: String): Long
 
 expect fun fsReadBytes(path: String): ByteArray?
 
+expect fun fsWriteBytes(path: String, bytes: ByteArray): Boolean
+
 /**
  * Системный выбор файла `.myp`. Возвращает путь к выбранному файлу или null.
  * На платформах без файлового диалога возвращает null.

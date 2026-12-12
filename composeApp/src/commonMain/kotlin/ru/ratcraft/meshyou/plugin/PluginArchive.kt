@@ -7,21 +7,53 @@ data class PluginArchiveEntry(
     val size: Long
 )
 
+private fun loadArchiveBytes(path: String): ByteArray? = fsReadBytes(path)
+
 /**
- * Читает список файлов архива без распаковки.
- * Небезопасные имена (path-traversal, абсолютные пути) отбрасываются вызывающей стороной.
+ * Список файлов архива без распаковки. Работает одинаково на всех платформах:
+ * ZIP разбирается в общем коде, поэтому iOS не требует сторонних архиваторов.
  */
-expect fun inspectPluginArchive(path: String): List<PluginArchiveEntry>
+fun inspectPluginArchive(path: String): List<PluginArchiveEntry> {
+    val bytes = loadArchiveBytes(path) ?: return emptyList()
+    return parseZipDirectory(bytes).map { header ->
+        PluginArchiveEntry(header.name, header.isDirectory, header.size)
+    }
+}
 
 /** Читает текстовый файл из архива (manifest.json, файлы локалей). */
-expect fun readPluginArchiveText(path: String, entryName: String): String?
+fun readPluginArchiveText(path: String, entryName: String): String? {
+    val bytes = loadArchiveBytes(path) ?: return null
+    val entry = parseZipDirectory(bytes).firstOrNull { it.name == entryName && !it.isDirectory }
+        ?: return null
+    val content = readZipEntry(bytes, entry) ?: return null
+    return content.decodeToString()
+}
 
 /** Распаковывает архив в [destinationDir], пропуская небезопасные записи. */
-expect fun extractPluginArchive(path: String, destinationDir: String): Boolean
+fun extractPluginArchive(path: String, destinationDir: String): Boolean {
+    val bytes = loadArchiveBytes(path) ?: return false
+    if (!fsEnsureDir(destinationDir)) return false
+    val headers = parseZipDirectory(bytes)
+    if (headers.isEmpty()) return false
+
+    for (header in headers) {
+        if (!PluginRules.isSafeRelativePath(header.name)) return false
+        val target = joinPath(destinationDir, header.name)
+        if (header.isDirectory) {
+            fsEnsureDir(target)
+            continue
+        }
+        if (PluginRules.isForbiddenArchiveEntry(header.name)) return false
+        val content = readZipEntry(bytes, header)
+            ?: return false
+        if (!fsWriteBytes(target, content)) return false
+    }
+    return true
+}
 
 /** Проверяет содержимое архива перед установкой. Возвращает ошибку или null. */
 fun validatePluginArchive(entries: List<PluginArchiveEntry>): String? {
-    if (entries.isEmpty()) return "Архив пуст"
+    if (entries.isEmpty()) return "Архив пуст или повреждён"
     val badPath = entries.firstOrNull { !PluginRules.isSafeRelativePath(it.name) }
     if (badPath != null) return "Небезопасный путь в архиве: ${badPath.name}"
     val forbidden = entries.firstOrNull { !it.isDirectory && PluginRules.isForbiddenArchiveEntry(it.name) }
