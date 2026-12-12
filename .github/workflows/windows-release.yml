@@ -1,0 +1,89 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (e.g. v2.9.7) to attach Windows builds"
+        required: false
+        default: ""
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure WiX Toolset is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue)) {
+            $wixPaths = @(
+              "C:\Program Files (x86)\WiX Toolset v3.14\bin",
+              "C:\Program Files (x86)\WiX Toolset v3.11\bin"
+            )
+            $found = $wixPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if ($found) {
+              "$found" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install wixtoolset -y --no-progress
+            }
+          }
+
+      - name: Build Windows Portable and Installers
+        shell: pwsh
+        run: |
+          & "$env:JAVA_HOME\bin\java.exe" `
+            -classpath "gradle/wrapper/gradle-wrapper.jar" `
+            org.gradle.wrapper.GradleWrapperMain `
+            :composeApp:createReleaseDistributable `
+            :composeApp:packageReleaseExe `
+            :composeApp:packageReleaseMsi `
+            --no-daemon --console=plain
+
+      - name: Package Portable ZIP and collect outputs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $portableDir = "composeApp\build\compose\binaries\main-release\app\MeshExpressive"
+          if (Test-Path $portableDir) {
+            Compress-Archive -Path "$portableDir\*" -DestinationPath "dist\MeshExpressive-2.9.7-windows-portable.zip" -Force
+          } else {
+            throw "Portable directory not found: $portableDir"
+          }
+          Get-ChildItem -Path "composeApp\build\compose\binaries\main-release" -Recurse -Include *.exe,*.msi | ForEach-Object {
+            Copy-Item $_.FullName -Destination "dist\$($_.Name)" -Force
+          }
+          Get-ChildItem dist
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MeshExpressive-2.9.7-windows
+          path: dist/*
+
+      - name: Upload to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event.inputs.tag }}" -ne "") { "${{ github.event.inputs.tag }}" } else { "${{ github.ref_name }}" }
+          gh release upload "$tag" dist/* --clobber
