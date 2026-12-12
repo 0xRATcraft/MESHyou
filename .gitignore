@@ -9,6 +9,7 @@ local.properties
 Thumbs.db
 iosApp/MeshExpressive.xcodeproj/
 iosApp/build/
+PLUGIN_SYSTEM.md
 
 # Секреты и ключи подписи — никогда не коммитить
 *.jks
