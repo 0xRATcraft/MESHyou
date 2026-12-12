@@ -107,7 +107,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: android-artifact
+          name: android-artifact-${{ matrix.variant }}
           path: |
             ${{ steps.version.outputs.artifact }}
             ${{ steps.version.outputs.artifact }}.sha256
@@ -191,7 +191,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-artifact
+          name: ios-artifact-${{ matrix.variant }}
           path: |
             build/${{ steps.version.outputs.artifact }}
             build/${{ steps.version.outputs.artifact }}.sha256
@@ -312,7 +312,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-artifact
+          name: windows-artifact-${{ matrix.variant }}
           path: out/*
 
   desktop-macos:
@@ -445,7 +445,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-artifact
+          name: macos-artifact-${{ matrix.variant }}
           path: out/*
 
   desktop-linux:
@@ -638,7 +638,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux-artifact
+          name: linux-artifact-${{ matrix.variant }}
           path: out/*
 
 
