@@ -19,10 +19,13 @@ object PluginPrefs {
     fun setStringsLocale(locale: String?): Boolean {
         val path = localePath()
         if (locale.isNullOrBlank()) {
-            fsDelete(path)
-            return true
+            val removed = fsDelete(path)
+            PluginEvents.bump()
+            return removed || true
         }
         fsEnsureDir(joinPath(PluginLayout.root(), PREFS_DIR))
-        return fsWriteText(path, locale.trim())
+        val saved = fsWriteText(path, locale.trim())
+        if (saved) PluginEvents.bump()
+        return saved
     }
 }

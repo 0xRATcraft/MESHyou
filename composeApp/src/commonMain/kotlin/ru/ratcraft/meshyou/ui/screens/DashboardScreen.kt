@@ -1305,7 +1305,8 @@ private fun DashboardPluginWidgetsCard() {
 
 @Composable
 private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry) {
-    val locale = remember(widget.widgetId) { PluginPrefs.stringsLocale() }
+    val revision by PluginEvents.revision.collectAsState()
+    val locale = remember(revision, widget.widgetId) { PluginPrefs.stringsLocale() }
     var tick by remember(widget.widgetId) { mutableStateOf(0) }
     val refreshMs = widget.refreshMs.coerceAtLeast(5_000L)
     LaunchedEffect(widget.widgetId, refreshMs) {
