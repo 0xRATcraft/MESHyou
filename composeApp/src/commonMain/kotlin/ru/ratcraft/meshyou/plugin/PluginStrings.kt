@@ -16,14 +16,17 @@ object PluginStrings {
         val modifiedBy: String? = null
     )
 
-    fun load(registry: PluginRegistry = PluginManager.loadRegistry()): Overrides {
+    fun load(
+        registry: PluginRegistry = PluginManager.loadRegistry(),
+        locale: String? = null
+    ): Overrides {
         val collected = linkedMapOf<String, String>()
         var modifiedBy: String? = null
 
         registry.plugins.filter { it.enabled }.forEach { plugin ->
             val manifest = PluginManager.installedManifest(plugin) ?: return@forEach
             val baseDir = PluginLayout.installedVersionDir(plugin.id, plugin.version)
-            manifest.contributes.strings.files.forEach { relative ->
+            localeFiles(manifest, locale).forEach { relative ->
                 if (!PluginRules.isSafeRelativePath(relative)) return@forEach
                 val raw = fsReadText(joinPath(baseDir, relative)) ?: return@forEach
                 val parsed = runCatching {
@@ -39,6 +42,40 @@ object PluginStrings {
             }
         }
         return Overrides(collected, modifiedBy)
+    }
+
+    /** Языки, объявленные установленными плагинами: код → название. */
+    fun availableLocales(
+        registry: PluginRegistry = PluginManager.loadRegistry()
+    ): List<Pair<String, String>> {
+        val result = linkedMapOf<String, String>()
+        registry.plugins.filter { it.enabled }.forEach { plugin ->
+            val manifest = PluginManager.installedManifest(plugin) ?: return@forEach
+            manifest.contributes.locales.forEach { locale ->
+                if (locale.code.isNotBlank() && locale.file.isNotBlank()) {
+                    result.putIfAbsent(locale.code, locale.name.ifBlank { locale.code })
+                }
+            }
+        }
+        return result.map { it.key to it.value }
+    }
+
+    /**
+     * Файлы надписей с учётом языка: сначала локализованный файл, затем общие,
+     * чтобы общие могли переопределить локальные. Неизвестный язык — только общие.
+     */
+    fun localeFiles(manifest: PluginManifest, locale: String?): List<String> {
+        val localized = manifest.contributes.locales
+            .filter { locale != null && matchesLocale(it.code, locale) && it.file.isNotBlank() }
+            .map { it.file }
+        return (localized + manifest.contributes.strings.files).distinct()
+    }
+
+    private fun matchesLocale(code: String, wanted: String): Boolean {
+        val left = code.trim().lowercase().replace('_', '-')
+        val right = wanted.trim().lowercase().replace('_', '-')
+        if (left.isEmpty() || right.isEmpty()) return false
+        return left == right || left.startsWith("$right-") || right.startsWith("$left-")
     }
 
     /**

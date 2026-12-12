@@ -37,7 +37,36 @@ class PluginStringsTest {
     }
 
     @Test
+    fun localeFilesPrefersDeclaredLocale() {
+        assertEquals(
+            listOf("locales/ru.json", "strings.json"),
+            PluginStrings.localeFiles(manifest(), "ru")
+        )
+    }
+
+    @Test
+    fun localeFilesFallsBackToDefaultFiles() {
+        assertEquals(listOf("strings.json"), PluginStrings.localeFiles(manifest(), "en"))
+        assertEquals(listOf("strings.json"), PluginStrings.localeFiles(manifest(), null))
+    }
+
+    @Test
+    fun localeFilesMatchesRegionalCode() {
+        assertEquals(
+            listOf("locales/ru.json", "strings.json"),
+            PluginStrings.localeFiles(manifest(), "ru-RU")
+        )
+    }
+
+    @Test
     fun emptyValuesLeaveTextUntouched() {
         assertEquals("{{widget.title}}", PluginStrings.resolve("{{widget.title}}", emptyMap()))
     }
+
+    private fun manifest(): PluginManifest = PluginManifest(
+        contributes = PluginContributes(
+            locales = listOf(PluginLocaleDecl("ru", "Русский", "locales/ru.json")),
+            strings = PluginStringsDecl(listOf("strings.json"))
+        )
+    )
 }
