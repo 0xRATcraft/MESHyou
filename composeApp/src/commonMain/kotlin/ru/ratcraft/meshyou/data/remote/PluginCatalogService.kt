@@ -35,6 +35,10 @@ data class PluginCatalogEntry(
     val category: String? = null,
     val tags: List<String> = emptyList(),
     val permissions: List<String> = emptyList(),
+    @SerialName("memory_recommended_mb") val memoryRecommendedMb: Int? = null,
+    @SerialName("memory_min_mb") val memoryMinMb: Int? = null,
+    val libraries: List<String> = emptyList(),
+    val connectors: List<String> = emptyList(),
     @SerialName("updated_at") val updatedAt: String = "",
     val verified: Boolean = false,
     val screenshots: List<String> = emptyList()

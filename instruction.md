@@ -799,6 +799,16 @@ const rates = mesh.net.currency.rates({
 - новый коннектор добавляется только через ревью приложения, плагин не может
   создать его сам.
 
+### 8.9 Память
+
+```js
+const limitMb = mesh.runtime.memoryLimitMb();
+```
+
+Возвращает лимит, который выбрал пользователь. Плагин не может его изменить.
+Если данных много, адаптируйте объём вычислений под `limitMb`, а не пытайтесь
+обойти лимит.
+
 ---
 
 ## 9. Виджеты
@@ -1293,8 +1303,11 @@ const limitMb = mesh.runtime.memoryLimitMb();
 ```
 meshyou-plugins/
 ├── plugins.json
+├── runtime.json
 ├── instruction.md
 ├── README.md
+├── tools/
+│   └── check_catalog.py
 ├── icons/
 │   └── ru.example.hello.png
 ├── screenshots/
@@ -1424,7 +1437,15 @@ https://gitflic.ru/project/ratcraft/meshyou-plugins/blob/raw?file=packages/ru.ex
 (по умолчанию пустые).
 
 В репозитории каталога для этого используется `tools/check_catalog.py`
-(локально и в CI). Он возвращает exit code 1, если есть `FAIL`.
+(локально и в CI):
+
+```bash
+python tools/check_catalog.py
+```
+
+Списки библиотек и коннекторов чекер берёт из `runtime.json` — зеркала
+встроенного реестра приложения. Он возвращает exit code 1, если есть `FAIL`,
+и печатает отчёт по каждой записи.
 
 ### 16.5 Pull request
 

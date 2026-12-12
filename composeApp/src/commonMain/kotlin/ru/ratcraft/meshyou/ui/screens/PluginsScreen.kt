@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import ru.ratcraft.meshyou.data.remote.PluginCatalog
 import ru.ratcraft.meshyou.data.remote.PluginCatalogEntry
@@ -176,10 +178,10 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     pendingManifest?.let { manifest ->
         PermissionsDialog(
             manifest = manifest,
-            onConfirm = {
+            onConfirm = { memoryMb ->
                 val path = pendingArchive
                 if (path != null) {
-                    runCatching { PluginManager.install(path, pendingSha) }
+                    runCatching { PluginManager.install(path, pendingSha, memoryMb) }
                         .onSuccess {
                             message = "Плагин «${it.name}» установлен"
                             reload()
@@ -342,10 +344,23 @@ private fun CatalogList(
     onInstall: (PluginCatalogEntry) -> Unit
 ) {
     Column {
+        val check = remember(catalog) {
+            catalog?.let {
+                ru.ratcraft.meshyou.plugin.PluginCatalogValidator.validate(
+                    it,
+                    ru.ratcraft.meshyou.generated.APP_VERSION_NAME
+                )
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (catalog == null) "Каталог не загружен"
-                else "Обновлено: ${catalog.updatedAt.ifBlank { "—" }} · Плагинов: ${catalog.pluginsCount}",
+                else buildString {
+                    append("Обновлено: ${catalog.updatedAt.ifBlank { "—" }}")
+                    append(" · Плагинов: ${catalog.pluginsCount}")
+                    val hidden = check?.hidden ?: 0
+                    if (hidden > 0) append(" · скрыто: $hidden")
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -355,7 +370,7 @@ private fun CatalogList(
             }
         }
         Spacer(Modifier.height(8.dp))
-        val entries = catalog?.plugins.orEmpty()
+        val entries = check?.visible?.map { it.entry } ?: catalog?.plugins.orEmpty()
         if (entries.isEmpty()) {
             Text(
                 "В каталоге пока пусто.",
@@ -404,14 +419,32 @@ private fun CatalogList(
 @Composable
 private fun PermissionsDialog(
     manifest: PluginManifest,
-    onConfirm: () -> Unit,
+    onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val limits = remember(manifest.id) {
+        ru.ratcraft.meshyou.plugin.PluginMemoryPolicy.limits(
+            recommendedMb = manifest.runtime.memory.recommendedMb,
+            minMb = manifest.runtime.memory.minMb,
+            libraries = manifest.runtime.libraries
+        ).getOrNull() ?: ru.ratcraft.meshyou.plugin.PluginMemoryPolicy.Limits(
+            effectiveMinMb = ru.ratcraft.meshyou.plugin.PluginMemoryPolicy.BASE_MB,
+            recommendedMb = ru.ratcraft.meshyou.plugin.PluginMemoryPolicy.DEFAULT_MB
+        )
+    }
+    val values = remember(limits) { limits.values }
+    var memoryMb by remember(manifest.id) { mutableStateOf(limits.recommendedMb) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Установить «${manifest.name}»?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text("Версия ${manifest.version}", style = MaterialTheme.typography.bodySmall)
                 manifest.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 Spacer(Modifier.height(6.dp))
@@ -423,6 +456,45 @@ private fun PermissionsDialog(
                         Text("• $permission", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+
+                val libraries = manifest.runtime.libraries
+                if (libraries.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Встроенные библиотеки:", fontWeight = FontWeight.SemiBold)
+                    Text(libraries.joinToString(", ") { "mesh.lib.$it" }, style = MaterialTheme.typography.bodySmall)
+                }
+                val connectors = manifest.runtime.network.connectors
+                if (connectors.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Сетевые коннекторы:", fontWeight = FontWeight.SemiBold)
+                    Text(connectors.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Память: $memoryMb МБ" +
+                        if (memoryMb < limits.recommendedMb) " · меньше рекомендованной ${limits.recommendedMb} МБ" else "",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    "Рекомендуется: ${limits.recommendedMb} МБ, минимум ${limits.effectiveMinMb} МБ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (values.size > 1) {
+                    val index = values.indexOf(memoryMb).coerceAtLeast(0)
+                    Slider(
+                        value = index.toFloat(),
+                        onValueChange = { raw ->
+                            val position = raw.roundToInt().coerceIn(0, values.lastIndex)
+                            memoryMb = values[position]
+                        },
+                        valueRange = 0f..values.lastIndex.toFloat(),
+                        steps = (values.size - 2).coerceAtLeast(0)
+                    )
+                }
+
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Доступ к аккаунту, токенам и изменение данных на сервере плагину недоступны.",
@@ -431,7 +503,7 @@ private fun PermissionsDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Установить") } },
+        confirmButton = { TextButton(onClick = { onConfirm(memoryMb) }) { Text("Установить") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }

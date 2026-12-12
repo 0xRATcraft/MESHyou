@@ -4,7 +4,8 @@ package ru.ratcraft.meshyou.plugin
 data class PluginArchiveEntry(
     val name: String,
     val isDirectory: Boolean,
-    val size: Long
+    val size: Long,
+    val compressedSize: Long = 0
 )
 
 private fun loadArchiveBytes(path: String): ByteArray? = fsReadBytes(path)
@@ -16,7 +17,12 @@ private fun loadArchiveBytes(path: String): ByteArray? = fsReadBytes(path)
 fun inspectPluginArchive(path: String): List<PluginArchiveEntry> {
     val bytes = loadArchiveBytes(path) ?: return emptyList()
     return parseZipDirectory(bytes).map { header ->
-        PluginArchiveEntry(header.name, header.isDirectory, header.size)
+        PluginArchiveEntry(
+            name = header.name,
+            isDirectory = header.isDirectory,
+            size = header.size,
+            compressedSize = header.compressedSize.toLong() and 0xFFFFFFFFL
+        )
     }
 }
 
@@ -58,6 +64,10 @@ fun validatePluginArchive(entries: List<PluginArchiveEntry>): String? {
     if (badPath != null) return "Небезопасный путь в архиве: ${badPath.name}"
     val forbidden = entries.firstOrNull { !it.isDirectory && PluginRules.isForbiddenArchiveEntry(it.name) }
     if (forbidden != null) return "Запрещённый файл в архиве: ${forbidden.name}"
+    val bomb = entries.firstOrNull { entry ->
+        !entry.isDirectory && PluginStaticScanner.isSuspiciousCompression(entry.compressedSize, entry.size)
+    }
+    if (bomb != null) return "Подозрение на zip-бомбу: ${bomb.name}"
     if (entries.none { it.name == "manifest.json" && !it.isDirectory }) {
         return "В корне архива нет manifest.json"
     }

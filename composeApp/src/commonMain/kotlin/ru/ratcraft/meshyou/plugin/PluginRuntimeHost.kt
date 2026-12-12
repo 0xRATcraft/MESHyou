@@ -26,7 +26,7 @@ object PluginRuntimeHost {
         val engine = createPluginEngine(
             pluginId = plugin.id,
             entryScript = script,
-            memoryLimitBytes = PluginSandbox.MEMORY_LIMIT_BYTES
+            memoryLimitBytes = PluginMemoryPolicy.toBytes(plugin.memoryLimitMb)
         )
         return Loaded(plugin, manifest, script, engine)
     }

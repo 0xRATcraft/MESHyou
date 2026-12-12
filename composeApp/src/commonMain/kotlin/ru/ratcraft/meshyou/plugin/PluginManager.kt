@@ -11,7 +11,8 @@ data class InstalledPlugin(
     val enabled: Boolean = true,
     val permissions: List<String> = emptyList(),
     val installedAt: String = "",
-    val crashes: Int = 0
+    val crashes: Int = 0,
+    val memoryLimitMb: Int = PluginMemoryPolicy.DEFAULT_MB
 )
 
 @Serializable
@@ -63,14 +64,38 @@ object PluginManager {
         validatePluginArchive(entries)?.let { throw PluginException(it) }
         val manifestRaw = readPluginArchiveText(archivePath, "manifest.json")
             ?: throw PluginException("Не удалось прочитать manifest.json")
-        return PluginRules.parseManifest(manifestRaw, appVersionName())
+        val manifest = PluginRules.parseManifest(manifestRaw, appVersionName())
+
+        // Статический анализ кода: запрещённые API, обфускация, openUrl вне links.
+        val scripts = entries
+            .filterNot { it.isDirectory }
+            .filter { it.name.endsWith(".js", ignoreCase = true) }
+            .mapNotNull { entry ->
+                val text = readPluginArchiveText(archivePath, entry.name) ?: return@mapNotNull null
+                entry.name to text
+            }
+            .toMap()
+        val blocking = PluginStaticScanner.blocking(
+            PluginStaticScanner.scan(scripts, manifest.runtime.links)
+        )
+        if (blocking.isNotEmpty()) {
+            throw PluginException(blocking.joinToString("; ") { it.reason })
+        }
+        return manifest
     }
 
     fun install(
         archivePath: String,
-        expectedSha256: String? = null
+        expectedSha256: String? = null,
+        memoryMb: Int? = null
     ): InstalledPlugin {
         val manifest = inspect(archivePath)
+        val memoryLimits = PluginMemoryPolicy.limits(
+            recommendedMb = manifest.runtime.memory.recommendedMb,
+            minMb = manifest.runtime.memory.minMb,
+            libraries = manifest.runtime.libraries
+        ).getOrElse { throw PluginException(it.message ?: "Некорректный бюджет памяти") }
+        val selectedMemoryMb = memoryLimits.sanitize(memoryMb ?: memoryLimits.recommendedMb)
 
         if (!expectedSha256.isNullOrBlank()) {
             val actual = hashOf(archivePath)
@@ -107,7 +132,8 @@ object PluginManager {
             enabled = true,
             permissions = manifest.permissions,
             installedAt = "",
-            crashes = 0
+            crashes = 0,
+            memoryLimitMb = selectedMemoryMb
         )
         val updated = registry.plugins
             .filterNot { it.id == manifest.id }

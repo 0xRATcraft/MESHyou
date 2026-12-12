@@ -21,7 +21,28 @@ data class PluginManifest(
     val entry: String = "",
     val icon: String? = null,
     val permissions: List<String> = emptyList(),
+    val runtime: PluginRuntimeDecl = PluginRuntimeDecl(),
+    val settings: List<PluginSettingField> = emptyList(),
     val contributes: PluginContributes = PluginContributes()
+)
+
+@Serializable
+data class PluginRuntimeDecl(
+    val memory: PluginMemoryDecl = PluginMemoryDecl(),
+    val libraries: List<String> = emptyList(),
+    val network: PluginNetworkDecl = PluginNetworkDecl(),
+    val links: List<String> = emptyList()
+)
+
+@Serializable
+data class PluginMemoryDecl(
+    val recommendedMb: Int = 32,
+    val minMb: Int = 8
+)
+
+@Serializable
+data class PluginNetworkDecl(
+    val connectors: List<String> = emptyList()
 )
 
 @Serializable
@@ -109,7 +130,11 @@ object PluginRules {
         "behavior.attendance",
         "notifications",
         "commands",
-        "search"
+        "search",
+        "net.weather",
+        "net.currency",
+        "net.holidays",
+        "net.quote"
     )
 
     /** Ключи строк, которые плагин не имеет права переопределять. */
@@ -196,6 +221,34 @@ object PluginRules {
         val unsafe = manifest.contributes.strings.files.filterNot { isSafeRelativePath(it) }
         if (unsafe.isNotEmpty()) {
             throw PluginException("Некорректные пути файлов строк: ${unsafe.joinToString(", ")}")
+        }
+
+        val runtime = manifest.runtime
+        PluginMemoryPolicy.limits(
+            recommendedMb = runtime.memory.recommendedMb,
+            minMb = runtime.memory.minMb,
+            libraries = runtime.libraries
+        ).exceptionOrNull()?.let { throw PluginException(it.message ?: "Некорректный бюджет памяти") }
+
+        if (runtime.libraries.size > 12) {
+            throw PluginException("Слишком много библиотек: ${runtime.libraries.size}")
+        }
+        if (runtime.network.connectors.size > 4) {
+            throw PluginException("Слишком много коннекторов: ${runtime.network.connectors.size}")
+        }
+        val missingPermissions = PluginConnectors.missingPermissions(
+            runtime.network.connectors,
+            manifest.permissions
+        )
+        if (missingPermissions.isNotEmpty()) {
+            throw PluginException("Коннекторы без права: ${missingPermissions.joinToString(", ")}")
+        }
+        if (runtime.links.size > 5) throw PluginException("Слишком много ссылок: ${runtime.links.size}")
+        runtime.links.firstOrNull { !it.startsWith("https://") }?.let {
+            throw PluginException("Ссылка должна быть HTTPS: $it")
+        }
+        if (manifest.settings.size > 20) {
+            throw PluginException("Слишком много настроек: ${manifest.settings.size}")
         }
     }
 
