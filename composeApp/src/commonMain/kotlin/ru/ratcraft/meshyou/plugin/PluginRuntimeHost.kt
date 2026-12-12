@@ -49,14 +49,31 @@ object PluginRuntimeHost {
     private fun fingerprints(plugin: InstalledPlugin): String =
         "${plugin.id}|${plugin.version}|${plugin.memoryLimitMb}|${plugin.enabled}"
 
+    /** Настройки из формы плагина: JS читает их через `mesh.settings`. */
+    private fun settingsJson(pluginId: String): String {
+        val values = PluginSettingsStore.load(pluginId)
+        if (values.isEmpty()) return "{}"
+        return values.entries.joinToString(",", prefix = "{", postfix = "}") { (key, value) ->
+            "\"${escape(key)}\":\"${escape(value)}\""
+        }
+    }
+
+    private fun escape(text: String): String =
+        text.replace("\\", "\\\\").replace("\"", "\\\"")
+
     fun callWidget(pluginId: String, widgetId: String): PluginCallResult =
-        call(pluginId, "render", """{"widgetId":"$widgetId"}""", PluginSandbox.RENDER_TIMEOUT_MS)
+        call(
+            pluginId,
+            "render",
+            """{"widgetId":"$widgetId","settings":${settingsJson(pluginId)}}""",
+            PluginSandbox.RENDER_TIMEOUT_MS
+        )
 
     fun evaluateFormula(pluginId: String, formulaId: String, inputJson: String): PluginCallResult =
         call(
             pluginId,
             "evaluate",
-            """{"formulaId":"$formulaId","input":$inputJson}""",
+            """{"formulaId":"$formulaId","settings":${settingsJson(pluginId)},"input":$inputJson}""",
             PluginSandbox.EVENT_TIMEOUT_MS
         )
 
@@ -64,7 +81,7 @@ object PluginRuntimeHost {
         call(
             pluginId,
             "behavior",
-            """{"hookId":"$hookId","input":$inputJson}""",
+            """{"hookId":"$hookId","settings":${settingsJson(pluginId)},"input":$inputJson}""",
             PluginSandbox.EVENT_TIMEOUT_MS
         )
 
