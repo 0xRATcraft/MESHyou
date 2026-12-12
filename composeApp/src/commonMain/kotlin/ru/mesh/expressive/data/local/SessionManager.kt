@@ -397,10 +397,6 @@ class SessionManager(
         get() = settings.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
         set(value) = settings.putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f))
 
-    var fiveColorThreshold: Float
-        get() = settings.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
-        set(value) = settings.putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f))
-
     var serverRoundingLimit3: Float
         get() = settings.getFloat("server_rounding_limit_3", 2.60f)
         set(value) = settings.putFloat("server_rounding_limit_3", value)

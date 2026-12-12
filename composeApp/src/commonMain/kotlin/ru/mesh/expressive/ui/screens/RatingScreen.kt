@@ -270,7 +270,7 @@ fun RatingScreen(viewModel: MeshMainViewModel) {
                                 key = { idx, subj -> "${idx}_${subj.subjectId}_${subj.subject}" }
                             ) { _, subj ->
                                 FilterChip(
-                                    selected = selectedRatingSubjectId == subj.subjectId,
+                                    selected = subj.subjectId > 0L && selectedRatingSubjectId == subj.subjectId,
                                     onClick = { viewModel.selectRatingSubject(subj.subjectId) },
                                     label = { Text(subj.subject) },
                                     shape = PillShape

@@ -66,7 +66,7 @@ class TournamentsRepository(
     suspend fun loadTournaments(
         classLevelId: Int,
         isFemale: Boolean
-    ): Result<List<TournamentUiItem>> = withContext(Dispatchers.IO) {
+    ): Result<List<TournamentUiItem>> = withContext(Dispatchers.Default) {
         val (bearer, profileId, cachedGamifId) = authContext()
             ?: return@withContext Result.failure(IllegalStateException("Требуется авторизация"))
         try {
@@ -101,7 +101,7 @@ class TournamentsRepository(
     suspend fun loadTournamentDetail(
         workId: String,
         isFemale: Boolean
-    ): Result<TournamentDetailPayload> = withContext(Dispatchers.IO) {
+    ): Result<TournamentDetailPayload> = withContext(Dispatchers.Default) {
         val (bearer, profileId, cachedGamifId) = authContext()
             ?: return@withContext Result.failure(IllegalStateException("Требуется авторизация"))
         try {
@@ -148,7 +148,7 @@ class TournamentsRepository(
         }
     }
 
-    suspend fun signUpTournament(workId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun signUpTournament(workId: String): Result<Unit> = withContext(Dispatchers.Default) {
         val (bearer, profileId, cachedGamifId) = authContext()
             ?: return@withContext Result.failure(IllegalStateException("Требуется авторизация"))
         try {
@@ -169,7 +169,7 @@ class TournamentsRepository(
         }
     }
 
-    suspend fun claimTournamentPoints(workId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun claimTournamentPoints(workId: String): Result<Unit> = withContext(Dispatchers.Default) {
         val (bearer, profileId, cachedGamifId) = authContext()
             ?: return@withContext Result.failure(IllegalStateException("Требуется авторизация"))
         try {
@@ -193,7 +193,7 @@ class TournamentsRepository(
     suspend fun launchTournamentTask(
         task: TournamentTaskUiItem,
         tournamentId: String
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<String> = withContext(Dispatchers.Default) {
         val materialId = task.materialId
             ?: return@withContext Result.failure(IllegalStateException("У задания отсутствует materialId"))
         val (bearer, _, _) = authContext()

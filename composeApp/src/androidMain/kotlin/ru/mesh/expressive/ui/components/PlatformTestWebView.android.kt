@@ -123,7 +123,7 @@ actual fun PlatformTestWebView(
             if (isDarkTheme) android.graphics.Color.parseColor("#121318")
             else android.graphics.Color.WHITE
         )
-        wv.evaluateJavascript(buildCdzDarkThemeJs(isDarkTheme), null)
+        applyWebViewDarkMode(wv, isDarkTheme)
     }
 
     Box(
@@ -136,10 +136,12 @@ actual fun PlatformTestWebView(
             factory = { ctx ->
                 WebView(ctx).apply {
                     webViewRef = this
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     setBackgroundColor(
                         if (isDarkThemeState.value) android.graphics.Color.parseColor("#121318")
                         else android.graphics.Color.WHITE
                     )
+                    applyWebViewDarkMode(this, isDarkThemeState.value)
                     layoutParams = android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -215,7 +217,11 @@ actual fun PlatformTestWebView(
                     }
                     if (authToken.isNotBlank()) {
                         val rolePair = if (isCollege) "2:32" else "2:1"
-                        val cookieTargets = listOf(
+                        val targetOrigin = Uri.parse(url).let { u ->
+                            if (!u.scheme.isNullOrBlank() && !u.host.isNullOrBlank()) "${u.scheme}://${u.host}" else null
+                        }
+                        val cookieTargets = listOfNotNull(
+                            targetOrigin,
                             apiSchoolUrl,
                             apiBaseUrl,
                             "https://school.mos.ru",
@@ -280,13 +286,13 @@ actual fun PlatformTestWebView(
                             onLoadingChanged(true)
                             onErrorChanged(null)
                             view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
-                            view?.evaluateJavascript(buildCdzDarkThemeJs(isDarkThemeState.value), null)
+                            view?.let { applyWebViewDarkMode(it, isDarkThemeState.value) }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             onLoadingChanged(false)
                             view?.evaluateJavascript(buildCdzNetworkHookJs(), null)
-                            view?.evaluateJavascript(buildCdzDarkThemeJs(isDarkThemeState.value), null)
+                            view?.let { applyWebViewDarkMode(it, isDarkThemeState.value) }
                         }
 
                         override fun onReceivedHttpError(
@@ -1252,6 +1258,27 @@ private fun formatOptionElement(opt: Any?): String {
     }
 }
 
+@Suppress("DEPRECATION")
+private fun applyWebViewDarkMode(webView: WebView, enabled: Boolean) {
+    when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+            webView.settings.isAlgorithmicDarkeningAllowed = enabled
+            webView.evaluateJavascript(buildCdzDarkThemeJs(false), null)
+        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+            webView.settings.forceDark = if (enabled) {
+                WebSettings.FORCE_DARK_ON
+            } else {
+                WebSettings.FORCE_DARK_OFF
+            }
+            webView.evaluateJavascript(buildCdzDarkThemeJs(false), null)
+        }
+        else -> {
+            webView.evaluateJavascript(buildCdzDarkThemeJs(enabled), null)
+        }
+    }
+}
+
 private fun buildCdzNetworkHookJs(): String {
     return """
         (function() {
@@ -1277,7 +1304,10 @@ private fun buildCdzNetworkHookJs(): String {
                     var isChallengeApi = u.indexOf('/webtests/exam/rest/secure/challenge/') !== -1 ||
                         u.indexOf('/exam/rest/secure/challenge/') !== -1 ||
                         u.indexOf('/challenge/') !== -1;
-                    if (!isChallengeApi && trimmed.indexOf('challenge_test_groups') === -1) return;
+                    if (!isChallengeApi &&
+                        trimmed.indexOf('challenge_test_groups') === -1 &&
+                        trimmed.indexOf('challenge_tasks') === -1 &&
+                        trimmed.indexOf('test_groups') === -1) return;
                     var parsed = JSON.parse(trimmed);
                     var candidate = (parsed && parsed.data && hasChallengeTasks(parsed.data))
                         ? parsed.data
@@ -1298,7 +1328,8 @@ private fun buildCdzNetworkHookJs(): String {
                     return origFetch.apply(this, arguments).then(function(response) {
                         try {
                             var respUrl = (response && response.url) ? response.url : reqUrl;
-                            if (respUrl && respUrl.indexOf('/challenge/') !== -1 && response && response.clone) {
+                            var ct = (response && response.headers && response.headers.get) ? (response.headers.get('content-type') || '') : '';
+                            if ((respUrl && respUrl.indexOf('/challenge/') !== -1 || ct.indexOf('json') !== -1) && response && response.clone) {
                                 response.clone().text().then(function(txt) {
                                     tryCaptureChallengePayload(respUrl, txt);
                                 }).catch(function() {});
@@ -1323,7 +1354,8 @@ private fun buildCdzNetworkHookJs(): String {
                         xhr.addEventListener('load', function() {
                             try {
                                 var respUrl = xhr.responseURL || xhr.__meshReqUrl || '';
-                                if (respUrl && respUrl.indexOf('/challenge/') !== -1) {
+                                var ct = (xhr.getResponseHeader && xhr.getResponseHeader('content-type')) || '';
+                                if (respUrl && (respUrl.indexOf('/challenge/') !== -1 || ct.indexOf('json') !== -1)) {
                                     if (xhr.responseType === '' || xhr.responseType === 'text') {
                                         tryCaptureChallengePayload(respUrl, xhr.responseText);
                                     } else if (xhr.responseType === 'json' && xhr.response) {

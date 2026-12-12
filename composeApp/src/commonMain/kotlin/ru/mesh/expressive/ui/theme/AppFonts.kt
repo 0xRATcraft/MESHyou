@@ -6,7 +6,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
-import com.russhwolf.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +34,19 @@ import org.jetbrains.compose.resources.FontResource
 const val APP_FONT_SYSTEM = "SYSTEM"
 const val APP_FONT_SF_PRO = "SF_PRO"
 const val APP_FONT_IMPACT = "IMPACT"
+
+object AppFontPreferences {
+    private val _sfProHeadings = MutableStateFlow(false)
+    val sfProHeadings: StateFlow<Boolean> = _sfProHeadings.asStateFlow()
+
+    fun init(initialValue: Boolean) {
+        _sfProHeadings.value = initialValue
+    }
+
+    fun setSfProHeadings(enabled: Boolean) {
+        _sfProHeadings.value = enabled
+    }
+}
 
 data class AppFontOption(
     val id: String,
@@ -74,19 +86,6 @@ private val FONT_WEIGHT_SLOTS = listOf(
     FontWeight.ExtraBold,
     FontWeight.Black
 )
-
-object AppFontPreferences {
-    private const val KEY_SF_PRO_HEADINGS = "sf_pro_headings_enabled"
-    private val settings: Settings by lazy { Settings() }
-
-    private val _sfProHeadings = MutableStateFlow(settings.getBoolean(KEY_SF_PRO_HEADINGS, false))
-    val sfProHeadings: StateFlow<Boolean> = _sfProHeadings.asStateFlow()
-
-    fun setSfProHeadings(enabled: Boolean) {
-        _sfProHeadings.value = enabled
-        settings.putBoolean(KEY_SF_PRO_HEADINGS, enabled)
-    }
-}
 
 fun findFontOption(fontId: String): AppFontOption =
     APP_FONT_OPTIONS.firstOrNull { it.id == fontId } ?: APP_FONT_OPTIONS.first()

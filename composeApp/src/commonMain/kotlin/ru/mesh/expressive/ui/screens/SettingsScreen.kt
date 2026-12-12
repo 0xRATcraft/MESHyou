@@ -623,12 +623,23 @@ fun SettingsScreen(
                     val currentFont = remember(appFontId) {
                         ru.mesh.expressive.ui.theme.findFontOption(appFontId)
                     }
+                    val sfProHeadings by ru.mesh.expressive.ui.theme.AppFontPreferences.sfProHeadings.collectAsState()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SettingsActionRow(
                             icon = Icons.Rounded.TextFields,
                             title = "Шрифт приложения",
                             subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
                             onClick = { showAppFontDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Title,
+                            title = "SF Pro для заголовков",
+                            subtitle = "Использовать SF Pro для заголовков поверх основного шрифта",
+                            isChecked = sfProHeadings,
+                            onCheckedChange = { enabled ->
+                                ru.mesh.expressive.ui.theme.AppFontPreferences.setSfProHeadings(enabled)
+                            }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -64,6 +64,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val viewMode by viewModel.marksViewMode.collectAsState()
     val showWeightedGpa by viewModel.showWeightedGpa.collectAsState()
+    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
 
     val periodsSchedules by viewModel.periodsSchedules.collectAsState()
     val corePeriods by viewModel.corePeriods.collectAsState()
@@ -228,7 +229,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     // Все оценки текущего выбранного периода (и фильтра формы контроля), сгруппированные по датам
     val allMarksGroupedByDate = remember(filteredSubjectSummaries) {
         filteredSubjectSummaries.flatMap { it.marks }
-            .groupBy { it.date }
+            .groupBy { it.date.substringBefore("T").trim() }
             .toList()
             .sortedByDescending { it.first }
     }
@@ -248,6 +249,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     var showGpaInfoDialog by remember { mutableStateOf(false) }
+    var showFiveThresholdDialog by remember { mutableStateOf(false) }
     val activeGpa by viewModel.activeGpa.collectAsState()
 
     // Серверный средний балл за выбранный период:
@@ -393,11 +395,31 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(
-                                text = periodSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = periodSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Surface(
+                                    onClick = { showFiveThresholdDialog = true },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) {
+                                    Text(
+                                        text = "5 от ${formatDecimal(fiveColorThreshold.toDouble(), 2)}",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -517,6 +539,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             subjectSummary = subject,
                             selectedPeriod = selectedPeriod,
                             showWeightedGpa = showWeightedGpa,
+                            fiveColorThreshold = fiveColorThreshold.toDouble(),
                             forceExpanded = expandedSearchSubject == subject.subject,
                             isHighlighted = highlightedSubject == subject.subject,
                             onOpenCalculator = {
@@ -609,6 +632,107 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     shape = PillShape
                 ) {
                     Text("Понятно")
+                }
+            },
+            shape = ExpressiveCardShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+        )
+    }
+
+    if (showFiveThresholdDialog) {
+        val isDark = ru.mesh.expressive.ui.theme.LocalIsDarkTheme.current
+        var tempThreshold by remember(fiveColorThreshold) { mutableStateOf(fiveColorThreshold) }
+        val previewGreenFg = if (isDark) ScoreGreenDark else ScoreGreenLight
+        val previewGreenBg = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+        val presets = remember { listOf(4.50f, 4.60f, 4.65f, 4.70f) }
+
+        AlertDialog(
+            onDismissRequest = { showFiveThresholdDialog = false },
+            title = {
+                Text(
+                    text = "Порог цвета пятёрки",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Средний балл предмета будет окрашиваться в зелёный цвет, начиная с указанного значения.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Текущий порог",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = PillShape,
+                            color = previewGreenBg
+                        ) {
+                            Text(
+                                text = formatDecimal(tempThreshold.toDouble(), 2),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = previewGreenFg
+                            )
+                        }
+                    }
+                    Slider(
+                        value = tempThreshold,
+                        onValueChange = { raw ->
+                            tempThreshold = (kotlin.math.round(raw * 100f) / 100f).coerceIn(4.00f, 5.00f)
+                        },
+                        valueRange = 4.00f..5.00f
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { preset ->
+                            val isSelected = kotlin.math.abs(tempThreshold - preset) < 0.005f
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { tempThreshold = preset },
+                                label = {
+                                    Text(
+                                        text = formatDecimal(preset.toDouble(), 2),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                shape = PillShape
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setFiveColorThreshold(4.50f)
+                        showFiveThresholdDialog = false
+                    },
+                    shape = PillShape
+                ) {
+                    Text("Сбросить")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setFiveColorThreshold(tempThreshold)
+                        showFiveThresholdDialog = false
+                    },
+                    shape = PillShape
+                ) {
+                    Text("Сохранить")
                 }
             },
             shape = ExpressiveCardShape,
@@ -1005,6 +1129,7 @@ fun SubjectMarksCard(
     subjectSummary: SubjectSummary,
     selectedPeriod: StudyPeriodOption? = null,
     showWeightedGpa: Boolean = true,
+    fiveColorThreshold: Double = 4.50,
     forceExpanded: Boolean = false,
     isHighlighted: Boolean = false,
     onOpenCalculator: () -> Unit,
@@ -1036,7 +1161,7 @@ fun SubjectMarksCard(
 
     val markColor = when {
         effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.onSurfaceVariant
-        effAvg >= 4.5 -> if (isDark) ScoreGreenDark else ScoreGreenLight
+        effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenDark else ScoreGreenLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueDark else ScoreBlueLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
         else -> if (isDark) ScoreRedDark else ScoreRedLight
@@ -1044,7 +1169,7 @@ fun SubjectMarksCard(
 
     val markBgColor = when {
         effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.surfaceVariant
-        effAvg >= 4.5 -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+        effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
         else -> if (isDark) ScoreRedContainerDark else ScoreRedContainerLight

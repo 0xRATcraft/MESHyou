@@ -365,6 +365,7 @@ fun MeshMainApp(
         listOf(
             DrawerEntry(MainTab.PORTFOLIO, "Портфолио и Экзамены", Icons.Rounded.MilitaryTech),
             DrawerEntry(MainTab.GIFTS, "Подарки и Звёзды", Icons.Rounded.CardGiftcard),
+            DrawerEntry(MainTab.TOURNAMENTS, "Турниры на звёзды", Icons.Rounded.EmojiEvents),
             DrawerEntry(MainTab.RATING, "Рейтинг успеваемости", Icons.Rounded.EmojiEvents)
         )
     }
@@ -1655,6 +1656,7 @@ private fun tabTitle(tab: MainTab): String = when (tab) {
     MainTab.EXAMS -> "Портфолио и Экзамены"
     MainTab.PORTFOLIO -> "Портфолио и Экзамены"
     MainTab.GIFTS -> "Подарки и Звезды"
+    MainTab.TOURNAMENTS -> "Турниры на звёзды"
     MainTab.CLASSMATES -> "Мой класс"
     MainTab.CIRCLES -> "Кружки и секции"
     MainTab.SOFT_SKILLS -> "Учебные навыки"
@@ -1687,7 +1689,11 @@ private fun TabScreenContent(
         MainTab.MARKS -> MarksScreen(viewModel = viewModel)
         MainTab.EXAMS -> PortfolioScreen(viewModel = viewModel, initialTabIndex = 3)
         MainTab.PORTFOLIO -> PortfolioScreen(viewModel = viewModel)
-        MainTab.GIFTS -> GiftsScreen(viewModel = viewModel)
+        MainTab.GIFTS -> GiftsScreen(
+            viewModel = viewModel,
+            onOpenTournaments = { viewModel.selectTab(MainTab.TOURNAMENTS) }
+        )
+        MainTab.TOURNAMENTS -> TournamentsScreen(viewModel = viewModel)
         MainTab.CLASSMATES -> ClassmatesScreen(viewModel = viewModel)
         MainTab.CIRCLES -> CirclesScreen(viewModel = viewModel)
         MainTab.SOFT_SKILLS -> SoftSkillsScreen(viewModel = viewModel)

@@ -129,23 +129,36 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
 
     if (selectedLesson != null) {
         val lesson = selectedLesson!!
+        val isGlassSheet = LocalBlurredWallpaper.current.bitmap != null
         PlatformModalBottomSheet(
             onDismissRequest = { viewModel.closeLessonDetails() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             shape = ExpressiveBottomSheetShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
-            dragHandle = {
-                BottomSheetDefaults.DragHandle(
-                    width = 32.dp,
-                    height = 4.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                )
+            containerColor = if (isGlassSheet) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            dragHandle = if (isGlassSheet) null else {
+                {
+                    BottomSheetDefaults.DragHandle(
+                        width = 32.dp,
+                        height = 4.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    )
+                }
             }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (isGlassSheet) {
+                            Modifier
+                                .cardBackdropBlur(ExpressiveBottomSheetShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.36f))
+                                .padding(top = 18.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
