@@ -325,27 +325,44 @@ jobs:
         env:
           CERT_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          CERT_IDENTITY: ${{ secrets.MACOS_CERT_IDENTITY }}
         run: |
           if [ -z "${CERT_B64:-}" ]; then
             echo "SIGN_MACOS=0" >> "$GITHUB_ENV"
             echo "No MACOS_CERT_P12_BASE64 secret: shipping unsigned DMG"
             exit 0
           fi
-          printf '%s' "$CERT_B64" | base64 -d > "$RUNNER_TEMP/macos-cert.p12"
+          P12="$RUNNER_TEMP/macos-cert.p12"
+          if ! printf '%s' "$CERT_B64" | tr -d ' \t\r\n' | base64 -d > "$P12" 2>/dev/null; then
+            echo "::error::MACOS_CERT_P12_BASE64 не декодируется как base64 — перекодируйте файл: base64 -w0 cert.p12 | clip"
+            exit 1
+          fi
+          if [ ! -s "$P12" ]; then
+            echo "::error::После декодирования .p12 пустой — проверьте секрет MACOS_CERT_P12_BASE64"
+            exit 1
+          fi
+          if ! openssl pkcs12 -in "$P12" -noout -nokeys -passin "pass:${CERT_PASSWORD:-}" >/dev/null 2>&1; then
+            echo "::error::.p12 не открывается с MACOS_CERT_PASSWORD. Проверьте пароль (без лишних пробелов) и пересоздайте файл: openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 ..."
+            exit 1
+          fi
           KC_PASS=$(openssl rand -hex 16)
           security create-keychain -p "$KC_PASS" build.keychain
           security set-keychain-settings -lut 21600 build.keychain
           security unlock-keychain -p "$KC_PASS" build.keychain
           security list-keychains -d user -s build.keychain $(security list-keychains -d user | tr -d '"')
           security default-keychain -s build.keychain
-          security import "$RUNNER_TEMP/macos-cert.p12" -k build.keychain \
+          security import "$P12" -k build.keychain \
             -P "${CERT_PASSWORD:-}" -A -T /usr/bin/codesign || {
-              echo "::error::Не удалось импортировать .p12 — проверьте MACOS_CERT_PASSWORD"
+              echo "::error::security import отклонил .p12. Обычно помогает legacy-формат: openssl pkcs12 -export -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1"
               exit 1
             }
           security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" build.keychain >/dev/null
-          IDENTITY=$(security find-identity -v -p codesigning build.keychain |
-            grep -E '^\s+[0-9]+\)' | head -n1 | sed -E 's/.*"(.*)"/\1/')
+          if [ -n "${CERT_IDENTITY:-}" ]; then
+            IDENTITY="$CERT_IDENTITY"
+          else
+            IDENTITY=$(security find-identity -v -p codesigning build.keychain |
+              grep -E '^\s+[0-9]+\)' | head -n1 | sed -E 's/.*"(.*)"/\1/')
+          fi
           if [ -z "$IDENTITY" ]; then
             echo "::error::В .p12 нет сертификата Code Signing"
             exit 1
