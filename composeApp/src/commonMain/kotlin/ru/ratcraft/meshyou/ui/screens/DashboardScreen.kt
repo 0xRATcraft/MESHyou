@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ratcraft.meshyou.data.model.*
 import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginEvents
 import ru.ratcraft.meshyou.plugin.PluginPrefs
 import ru.ratcraft.meshyou.plugin.PluginRegistries
 import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
@@ -1277,7 +1278,8 @@ private fun DashboardBlockItemContent(
  */
 @Composable
 private fun DashboardPluginWidgetsCard() {
-    val widgets = remember { PluginRegistries.widgets() }
+    val revision by PluginEvents.revision.collectAsState()
+    val widgets = remember(revision) { PluginRegistries.widgets() }
     if (widgets.isEmpty()) {
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {

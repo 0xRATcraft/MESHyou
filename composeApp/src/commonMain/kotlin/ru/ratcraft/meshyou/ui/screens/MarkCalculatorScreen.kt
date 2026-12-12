@@ -53,6 +53,7 @@ import ru.ratcraft.meshyou.ui.theme.MeshExpressiveTheme
 import ru.ratcraft.meshyou.ui.theme.PillShape
 import ru.ratcraft.meshyou.ui.viewmodel.MeshMainViewModel
 import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginEvents
 import ru.ratcraft.meshyou.plugin.PluginMarkFormulas
 import ru.ratcraft.meshyou.plugin.PluginRegistries
 import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
@@ -1037,7 +1038,8 @@ private fun formatScore(value: Double): String = formatDecimal(value, 2)
  */
 @Composable
 private fun PluginFormulasCard(marks: List<PluginMarkFormulas.Mark>) {
-    val formulas = remember { PluginRegistries.formulas() }
+    val revision by PluginEvents.revision.collectAsState()
+    val formulas = remember(revision) { PluginRegistries.formulas() }
     if (formulas.isEmpty()) return
     var results by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     Surface(

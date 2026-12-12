@@ -142,13 +142,16 @@ object PluginManager {
             fsDelete(targetDir)
             throw PluginException("Не удалось сохранить реестр плагинов")
         }
+        PluginEvents.bump()
         return entry
     }
 
     fun setEnabled(id: String, enabled: Boolean): Boolean {
         val registry = loadRegistry()
         val updated = registry.plugins.map { if (it.id == id) it.copy(enabled = enabled) else it }
-        return saveRegistry(PluginRegistry(updated))
+        val saved = saveRegistry(PluginRegistry(updated))
+        if (saved) PluginEvents.bump()
+        return saved
     }
 
     fun uninstall(id: String): Boolean {
@@ -158,7 +161,9 @@ object PluginManager {
         fsDelete(joinPath(PluginLayout.installedDir(), id))
         fsDelete(joinPath(PluginLayout.packagesDir(), id))
         fsDelete(PluginLayout.dataDir(id))
-        return saveRegistry(PluginRegistry(registry.plugins.filterNot { it.id == id }))
+        val saved = saveRegistry(PluginRegistry(registry.plugins.filterNot { it.id == id }))
+        if (saved) PluginEvents.bump()
+        return saved
     }
 
     fun isUpdateAvailable(installed: InstalledPlugin, catalogVersion: String): Boolean =
