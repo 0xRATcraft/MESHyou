@@ -8,6 +8,7 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
@@ -26,7 +27,7 @@ import platform.zlib.Z_STREAM_END
 import platform.zlib.inflate
 import platform.zlib.inflateEnd
 import platform.zlib.inflateInit2_
-import platform.zlib.z_stream
+import platform.zlib.z_stream_s
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun pluginRootDir(): String {
@@ -152,9 +153,11 @@ actual fun inflateRaw(data: ByteArray): ByteArray? {
     if (data.isEmpty()) return ByteArray(0)
     return try {
         memScoped {
-            val stream = alloc<z_stream>()
-            memset(stream.ptr, 0, sizeOf<z_stream>().convert())
-            if (inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream>().convert()) != Z_OK) {
+            val stream = alloc<z_stream_s>()
+            stream.zalloc = null
+            stream.zfree = null
+            stream.opaque = null
+            if (inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream_s>().convert()) != Z_OK) {
                 return@memScoped null
             }
             try {

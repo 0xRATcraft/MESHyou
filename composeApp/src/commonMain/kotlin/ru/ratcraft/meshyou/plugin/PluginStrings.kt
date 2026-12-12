@@ -68,8 +68,8 @@ object PluginStrings {
         registry.plugins.filter { it.enabled }.forEach { plugin ->
             val manifest = PluginManager.installedManifest(plugin) ?: return@forEach
             manifest.contributes.locales.forEach { locale ->
-                if (locale.code.isNotBlank() && locale.file.isNotBlank()) {
-                    result.putIfAbsent(locale.code, locale.name.ifBlank { locale.code })
+                if (locale.code.isNotBlank() && locale.file.isNotBlank() && !result.containsKey(locale.code)) {
+                    result[locale.code] = locale.name.ifBlank { locale.code }
                 }
             }
         }
