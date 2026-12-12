@@ -46,8 +46,33 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build debug APK
-        run: ./gradlew :composeApp:assembleDebug --no-daemon --stacktrace
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/meshyou-release.jks"
+            {
+              echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/meshyou-release.jks"
+              echo "SIGNED_APK=1"
+            } >> "$GITHUB_ENV"
+            echo "Keystore decoded: signed release build"
+          else
+            echo "SIGNED_APK=0" >> "$GITHUB_ENV"
+            echo "No ANDROID_KEYSTORE_BASE64 secret: falling back to debug build"
+          fi
+
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$SIGNED_APK" = "1" ]; then
+            ./gradlew :composeApp:assembleRelease --no-daemon --stacktrace
+          else
+            ./gradlew :composeApp:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Resolve version
         id: version
@@ -58,9 +83,20 @@ jobs:
 
       - name: Normalize APK name
         run: |
-          SRC=$(find composeApp/build/outputs/apk/debug -name '*.apk' | head -n1)
+          if [ "$SIGNED_APK" = "1" ]; then
+            SRC=$(find composeApp/build/outputs/apk/release -name '*.apk' | head -n1)
+          else
+            SRC=$(find composeApp/build/outputs/apk/debug -name '*.apk' | head -n1)
+          fi
           cp "$SRC" "${{ steps.version.outputs.artifact }}"
           sha256sum "${{ steps.version.outputs.artifact }}" > "${{ steps.version.outputs.artifact }}.sha256"
+
+      - name: Verify APK signature
+        if: env.SIGNED_APK == '1'
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner | sort | tail -n1)
+          "$APKSIGNER" verify --print-certs "${{ steps.version.outputs.artifact }}"
 
       - uses: actions/upload-artifact@v4
         with:
