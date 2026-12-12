@@ -52,6 +52,10 @@ import ru.ratcraft.meshyou.ui.components.formatWeightSuperscript
 import ru.ratcraft.meshyou.ui.theme.MeshExpressiveTheme
 import ru.ratcraft.meshyou.ui.theme.PillShape
 import ru.ratcraft.meshyou.ui.viewmodel.MeshMainViewModel
+import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginMarkFormulas
+import ru.ratcraft.meshyou.plugin.PluginRegistries
+import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
 import ru.ratcraft.meshyou.util.MarkCalculatorEngine
 import ru.ratcraft.meshyou.util.MarkCombinationHint
 import ru.ratcraft.meshyou.util.SimulatedExistingMark
@@ -199,6 +203,14 @@ fun MarkCalculatorContent(
                 showWeighted = showWeighted,
                 onToggleWeighted = { showWeighted = it },
                 isDark = isDark
+            )
+
+            PluginFormulasCard(
+                marks = remember(existingMarks) {
+                    existingMarks
+                        .filter { !it.isExcluded }
+                        .map { PluginMarkFormulas.Mark(it.effectiveSimValue, it.original.weight) }
+                }
             )
 
             // 2. Quick Add Sandbox
@@ -1018,6 +1030,73 @@ private fun gradeColors(value: Int, isDark: Boolean): Pair<Color, Color> {
 }
 
 private fun formatScore(value: Double): String = formatDecimal(value, 2)
+
+/**
+ * Формулы оценок из плагинов (§8.2 ТЗ): снимок считается плагином, приложение
+ * только передаёт оценки и показывает ответ. Без движка секция не появляется.
+ */
+@Composable
+private fun PluginFormulasCard(marks: List<PluginMarkFormulas.Mark>) {
+    val formulas = remember { PluginRegistries.formulas() }
+    if (formulas.isEmpty()) return
+    var results by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Формулы плагинов",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            formulas.forEach { formula ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(formula.title, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            formula.pluginName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = {
+                        val call = PluginRuntimeHost.evaluateFormula(
+                            pluginId = formula.pluginId,
+                            formulaId = formula.formulaId,
+                            inputJson = PluginMarkFormulas.inputJson(marks)
+                        )
+                        results = results + (formula.formulaId to when (call) {
+                            is PluginCallResult.Success ->
+                                PluginMarkFormulas.parseAverage(call.json)
+                                    ?.let { "Средний балл: ${formatScore(it)}" }
+                                    ?: "Нет данных"
+
+                            is PluginCallResult.Failure -> "Ошибка: ${call.message}"
+                            PluginCallResult.EngineUnavailable ->
+                                "Движок плагинов недоступен в этой сборке"
+                        })
+                    }) { Text("Рассчитать") }
+                }
+                results[formula.formulaId]?.let { text ->
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Preview
 @Composable
