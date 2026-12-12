@@ -35,6 +35,8 @@ import kotlinx.serialization.json.longOrNull
 import kotlin.concurrent.Volatile
 import ru.ratcraft.meshyou.data.local.CookieRefresh
 import ru.ratcraft.meshyou.data.local.SessionManager
+import ru.ratcraft.meshyou.data.local.exportSessionBundle
+import ru.ratcraft.meshyou.data.local.importSessionBundle
 import ru.ratcraft.meshyou.data.model.*
 import ru.ratcraft.meshyou.data.remote.AttestationResponseDTO
 import ru.ratcraft.meshyou.data.remote.CdzResultUrl
@@ -1220,6 +1222,15 @@ class MeshMainViewModel(
 
     val currentAuthToken: String?
         get() = sessionManager.authToken
+
+    /** Полный слепок сессии (access + refresh + OAuth-клиент + epgu) для переноса. */
+    fun exportSessionBundle(): String = sessionManager.exportSessionBundle()
+
+    /** Восстанавливает сессию из бандла и сразу перезагружает данные. */
+    fun importSessionBundle(raw: String): Result<Unit> =
+        sessionManager.importSessionBundle(raw).onSuccess {
+            refreshData(force = true)
+        }
 
     fun restartOnboardingGuide() {
         _showOnboardingGuide.value = true

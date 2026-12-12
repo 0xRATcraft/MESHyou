@@ -441,7 +441,7 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Токен", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text("Сессия", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                     }
@@ -1603,10 +1603,14 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showTokenDialog = false },
             icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)) },
-            title = { Text("Активный токен МЭШ", fontWeight = FontWeight.Bold) },
+            title = { Text("Сессия МЭШ", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("Используется для прямого доступа к API:", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Копируется вся сессия: access- и refresh-токены, OAuth-клиент и набор «Госуслуг». " +
+                            "Этого достаточно, чтобы войти на другом устройстве и не потерять вход, когда access-токен истечёт.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -1625,20 +1629,41 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(token))
-                        showPlatformToast("Токен скопирован в буфер обмена")
+                        clipboardManager.setText(AnnotatedString(viewModel.exportSessionBundle()))
+                        showPlatformToast("Сессия скопирована в буфер обмена")
                         showTokenDialog = false
                     },
                     shape = PillShape
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Скопировать")
+                    Text("Скопировать сессию")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showTokenDialog = false }) {
-                    Text("Закрыть")
+                Row {
+                    TextButton(
+                        onClick = {
+                            val pasted = clipboardManager.getText()?.text.orEmpty()
+                            if (pasted.isBlank()) {
+                                showPlatformToast("Буфер обмена пуст")
+                            } else {
+                                viewModel.importSessionBundle(pasted)
+                                    .onSuccess {
+                                        showPlatformToast("Сессия восстановлена")
+                                        showTokenDialog = false
+                                    }
+                                    .onFailure {
+                                        showPlatformToast("Не удалось: ${it.message ?: "неверный формат"}")
+                                    }
+                            }
+                        }
+                    ) {
+                        Text("Вставить сессию")
+                    }
+                    TextButton(onClick = { showTokenDialog = false }) {
+                        Text("Закрыть")
+                    }
                 }
             },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
