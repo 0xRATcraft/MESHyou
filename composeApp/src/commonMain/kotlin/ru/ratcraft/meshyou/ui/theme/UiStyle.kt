@@ -1,23 +1,24 @@
 package ru.ratcraft.meshyou.ui.theme
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /**
  * Визуальный стиль интерфейса.
  *
  * [MATERIAL3] — обычное оформление Material 3.
- * [LIQUID_GLASS] — «жидкое стекло» в духе iOS: полупрозрачные поверхности,
- * блик сверху и тонкая светлая кромка.
+ * [LIQUID_GLASS] — «жидкое стекло» в духе iOS: полупрозрачная тёмная капсула,
+ * тонкий светлый контур и мягкий блик сверху.
  */
 enum class UiStyle {
     MATERIAL3,
@@ -37,6 +38,11 @@ enum class UiStyle {
 
 val LocalUiStyle = compositionLocalOf { UiStyle.MATERIAL3 }
 
+/**
+ * Стеклянная поверхность в стиле iOS: полупрозрачная подложка, верхний блик и
+ * волосяная светлая кромка. При выключенном [UiStyle.LIQUID_GLASS] модификатор
+ * ничего не меняет.
+ */
 fun Modifier.liquidGlass(
     shape: Shape = RoundedCornerShape(24.dp),
     tintStrength: Float = 1f,
@@ -44,50 +50,20 @@ fun Modifier.liquidGlass(
 ): Modifier = composed {
     if (LocalUiStyle.current != UiStyle.LIQUID_GLASS) return@composed this
     val dark = LocalIsDarkTheme.current
-    val topTint = if (dark) 0.14f else 0.42f
-    val bottomTint = if (dark) 0.04f else 0.16f
-    val highlight = if (dark) 0.16f else 0.26f
-    val border = if (dark) 0.18f else 0.55f
     val tint = tintStrength.coerceIn(0f, 1f)
-    val borderAlpha = (border * borderStrength).coerceIn(0f, 1f)
+    val borderAlpha = (if (dark) 0.30f else 0.75f) * borderStrength.coerceIn(0f, 1f)
+
+    // В тёмной теме стекло подсвечивает фон, в светлой — мягко затемняет.
+    val fillTop = if (dark) Color.White.copy(alpha = 0.11f * tint) else Color.White.copy(alpha = 0.62f * tint)
+    val fillBottom = if (dark) Color.White.copy(alpha = 0.05f * tint) else Color.White.copy(alpha = 0.34f * tint)
+    val sheen = if (dark) Color.White.copy(alpha = 0.16f * tint) else Color.White.copy(alpha = 0.42f * tint)
+    val edge = Color.White.copy(alpha = borderAlpha)
+    val innerShade = if (dark) Color.Black.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.06f)
 
     this
         .clip(shape)
-        .drawWithContent {
-            drawContent()
-
-            // Основной «стеклянный» тон.
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = topTint * tint),
-                        Color.White.copy(alpha = bottomTint * tint)
-                    )
-                )
-            )
-
-            // Верхний блик, как отражение на стекле.
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = highlight * tint),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = size.height * 0.42f
-                )
-            )
-
-            // Тонкая светлая кромка.
-            if (borderAlpha > 0.01f) {
-                drawRoundRect(
-                    color = Color.White.copy(alpha = borderAlpha),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(
-                        x = size.minDimension * 0.12f,
-                        y = size.minDimension * 0.12f
-                    ),
-                    style = Stroke(width = 1.dp.toPx())
-                )
-            }
-        }
+        .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
+        .background(Brush.verticalGradient(0f to sheen, 0.55f to Color.Transparent))
+        .background(Brush.verticalGradient(0.72f to Color.Transparent, 1f to innerShade))
+        .border(BorderStroke(1.dp, edge), shape)
 }

@@ -295,7 +295,9 @@ class MeshMainViewModel(
     val dockOpacity: StateFlow<Float> = _dockOpacity.asStateFlow()
 
     val isCollegeRegion: StateFlow<Boolean> = RegionRegistry.activeRegionFlow
-        .map { it.isCollege }
+        // Госуслуги «Моя школа» — только школы: колледжные разделы там не нужны,
+        // даже если сохранённый регион остался колледжным.
+        .map { it.isCollege && !it.isGosuslugiProvider }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -2334,8 +2336,11 @@ class MeshMainViewModel(
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }
         if (!sessionManager.migratedCollegeDrawerV1) {
-            parsed.add(MainTab.GRADEBOOK)
-            parsed.add(MainTab.STUDENT_CARD)
+            // Студенческий билет и зачётка — только для колледжа.
+            if (RegionRegistry.currentRegion.isCollege) {
+                parsed.add(MainTab.GRADEBOOK)
+                parsed.add(MainTab.STUDENT_CARD)
+            }
             sessionManager.migratedCollegeDrawerV1 = true
             sessionManager.drawerVisibleTabs = parsed.joinToString(",") { it.name }
         }

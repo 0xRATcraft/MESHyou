@@ -733,8 +733,11 @@ data class SubjectSummary(
      * Arithmetic mode, or no server value: local average by confirmed rules, flagged as partial
      * when some marks could not be counted.
      */
-    fun displayedAverage(showWeighted: Boolean): DisplayedAverage {
-        val local = localAverage(showWeighted)
+    fun displayedAverage(showWeighted: Boolean): DisplayedAverage =
+        displayedAverage(showWeighted, localAverage(showWeighted))
+
+    /** Та же логика, но с уже посчитанным локальным средним — без второго прохода по оценкам. */
+    fun displayedAverage(showWeighted: Boolean, local: MarkAverage): DisplayedAverage {
         val server = serverAverage?.takeIf { it > 0.0 }
         return when {
             server != null && (showWeighted || !local.hasValue) ->

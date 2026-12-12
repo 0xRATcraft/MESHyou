@@ -1146,9 +1146,14 @@ fun SubjectMarksCard(
         }
     }
 
-    val displayedAvg = subjectSummary.displayedAverage(showWeightedGpa)
+    // Один проход по оценкам на карточку вместо двух (раньше среднее считалось дважды).
+    val localAverage = remember(subjectSummary.marks, showWeightedGpa) {
+        subjectSummary.localAverage(showWeightedGpa)
+    }
+    val displayedAvg = remember(localAverage, subjectSummary.serverAverage, subjectSummary.averageMark, showWeightedGpa) {
+        subjectSummary.displayedAverage(showWeightedGpa, localAverage)
+    }
     val effAvg = displayedAvg.value
-    val localAverage = subjectSummary.localAverage(showWeightedGpa)
     val canForecast = displayedAvg.allowsFivePointForecast
     // Small caption above the pill: local value next to a server one, or a partial marker.
     val avgCaption: String? = when {

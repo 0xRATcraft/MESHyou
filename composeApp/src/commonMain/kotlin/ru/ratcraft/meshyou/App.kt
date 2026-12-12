@@ -865,13 +865,19 @@ fun MeshMainApp(
                                         CenterAlignedTopAppBar(
                                             windowInsets = WindowInsets(0, 0, 0, 0),
                                             title = {
-                                                Text(
-                                                    text = tabTitle(currentTab),
-                                                    fontWeight = FontWeight.Bold,
-                                                    style = MaterialTheme.typography.titleLarge,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .liquidGlass(PillShape, tintStrength = 0.55f)
+                                                        .padding(horizontal = 22.dp, vertical = 8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = tabTitle(currentTab),
+                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             },
                                             navigationIcon = {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -879,6 +885,7 @@ fun MeshMainApp(
                                                         Box(
                                                             modifier = Modifier
                                                                 .size(48.dp)
+                                                                .liquidGlass(CircleShape)
                                                                 .clip(CircleShape)
                                                                 .onGloballyPositioned { if (showOnboardingGuide) menuTargetRect = it.boundsInRoot() }
                                                                 .combinedClickable(
@@ -914,7 +921,10 @@ fun MeshMainApp(
                                                     }
                                                     if (eventsFeedPlacement == "HEADER_LEFT" && !isGosuslugiProvider) {
                                                         IconButton(
-                                                            onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
+                                                            onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) },
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .liquidGlass(CircleShape)
                                                         ) {
                                                             HeaderNotificationsBellIcon(
                                                                 hasUnread = hasUnreadEvents,
@@ -927,7 +937,10 @@ fun MeshMainApp(
                                                             onClick = {
                                                                 searchQuery = ""
                                                                 isSearchOpen = true
-                                                            }
+                                                            },
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .liquidGlass(CircleShape)
                                                         ) {
                                                             Icon(
                                                                 Icons.Rounded.Search,
@@ -971,7 +984,10 @@ fun MeshMainApp(
                                                     onClick = {
                                                         searchQuery = ""
                                                         isSearchOpen = true
-                                                    }
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .liquidGlass(CircleShape)
                                                 ) {
                                                     Icon(
                                                         Icons.Rounded.Search,
@@ -983,7 +999,10 @@ fun MeshMainApp(
 
                                             if (eventsFeedPlacement == "HEADER_PROFILE_LEFT" && !isGosuslugiProvider) {
                                                 IconButton(
-                                                    onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) }
+                                                    onClick = { viewModel.selectTab(MainTab.EVENTS_FEED) },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .liquidGlass(CircleShape)
                                                 ) {
                                                     HeaderNotificationsBellIcon(
                                                         hasUnread = hasUnreadEvents,
@@ -999,6 +1018,7 @@ fun MeshMainApp(
                                                 Box(
                                                     modifier = Modifier
                                                         .size(36.dp)
+                                                        .liquidGlass(CircleShape, tintStrength = 0.35f)
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.primaryContainer),
                                                     contentAlignment = Alignment.Center
