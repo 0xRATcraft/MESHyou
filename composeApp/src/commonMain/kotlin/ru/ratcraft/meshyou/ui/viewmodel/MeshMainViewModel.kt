@@ -67,6 +67,7 @@ import ru.ratcraft.meshyou.ui.platform.platformGetDownloadedFileNames
 import ru.ratcraft.meshyou.ui.platform.platformOpenAttachment
 import ru.ratcraft.meshyou.ui.platform.platformReadBytesFromUriOrPath
 import ru.ratcraft.meshyou.ui.platform.showPlatformToast
+import ru.ratcraft.meshyou.ui.theme.UiStyle
 
 enum class MainTab {
     DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, TOURNAMENTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
@@ -1577,6 +1578,17 @@ class MeshMainViewModel(
     fun setGpaTargetScore(target: Float) {
         sessionManager.gpaTargetScore = target
         _gpaTargetScore.value = target
+    }
+
+    // ==================== Визуальный стиль ====================
+
+    private val _uiStyle = MutableStateFlow(sessionManager.uiStyle)
+    val uiStyle: StateFlow<String> = _uiStyle.asStateFlow()
+
+    fun setUiStyle(styleId: String) {
+        val normalized = if (styleId == UiStyle.LIQUID_GLASS.id) UiStyle.LIQUID_GLASS.id else UiStyle.MATERIAL3.id
+        sessionManager.uiStyle = normalized
+        _uiStyle.value = normalized
     }
 
     // ==================== Аттестация: сколько оценок нужно ====================

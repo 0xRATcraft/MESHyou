@@ -606,6 +606,11 @@ class SessionManager(
         get() = settings.getFloat("wallpaper_blur", 0f)
         set(value) = settings.putFloat("wallpaper_blur", value)
 
+    /** Визуальный стиль интерфейса: M3 (Material 3) или GLASS (Liquid Glass). */
+    var uiStyle: String
+        get() = settings.getString("ui_style", "M3")
+        set(value) = settings.putString("ui_style", value)
+
     var isTranslucentCards: Boolean
         get() = settings.getBoolean("is_translucent_cards", false)
         set(value) = settings.putBoolean("is_translucent_cards", value)

@@ -87,6 +87,7 @@ fun SettingsScreen(
     val hideExtraActivities by viewModel.hideExtraActivities.collectAsState()
     val gpaTargetScore by viewModel.gpaTargetScore.collectAsState()
     val attestationRules by viewModel.attestationRules.collectAsState()
+    val uiStyle by viewModel.uiStyle.collectAsState()
     val autoRefreshMinutes by viewModel.autoRefreshMinutes.collectAsState()
     val gamification by viewModel.gamificationProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -500,6 +501,24 @@ fun SettingsScreen(
         } // end GENERAL top
 
         if (selectedSettingsTab.first == "APPEARANCE") {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsSectionHeader("Стиль интерфейса")
+                ExpressiveSegmentedCard(index = 0, count = 1) {
+                    val styleOptions = remember { listOf("M3" to "Material 3", "GLASS" to "Liquid Glass") }
+                    val selectedStyle = styleOptions.find { it.first == uiStyle } ?: styleOptions.first()
+                    ru.ratcraft.meshyou.ui.components.M3ConnectedButtonGroup(
+                        items = styleOptions,
+                        selectedItem = selectedStyle,
+                        onItemSelected = { viewModel.setUiStyle(it.first) },
+                        label = { it.second },
+                        showCheckmark = true,
+                        scrollable = false
+                    )
+                }
+            }
+        }
+
         // 3. Section: Внешний вид и интерфейс
         item {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

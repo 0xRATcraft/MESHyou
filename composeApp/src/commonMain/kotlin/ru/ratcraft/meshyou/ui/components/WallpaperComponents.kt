@@ -72,6 +72,7 @@ import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.roundToInt
+import ru.ratcraft.meshyou.ui.theme.liquidGlass
 
 data class BlurredWallpaperState(
     val bitmap: ImageBitmap? = null,
@@ -143,6 +144,7 @@ fun Modifier.cardBackdropBlur(
             position[1] = p.y
         }
         .clip(shape)
+        .liquidGlass(shape)
         .drawBehind {
             drawImage(
                 image = bmp,

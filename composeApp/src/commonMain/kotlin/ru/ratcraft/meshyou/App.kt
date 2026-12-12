@@ -84,6 +84,9 @@ fun App() {
     var isMonetEnabled by remember { mutableStateOf(sessionManager.isMonetEnabled) }
     val themeMode by mainViewModel.themeMode.collectAsState()
     val visualStyle by mainViewModel.visualStyle.collectAsState()
+    val uiStyle by mainViewModel.uiStyle.collectAsState()
+    val resolvedUiStyle = remember(uiStyle) { UiStyle.fromId(uiStyle) }
+    val isLiquidGlass = resolvedUiStyle == UiStyle.LIQUID_GLASS
     val isAmoledDark by mainViewModel.isAmoledDark.collectAsState()
     val isSystemDark = isSystemInDarkTheme()
     val useDarkTheme = when (themeMode) {
@@ -127,8 +130,8 @@ fun App() {
             accentId = accentPresetId,
             customAccentArgb = customAccentArgb,
             wallpaperAccentArgb = wallpaperAccentArgb,
-            translucentCards = isTranslucentCards,
-            cardAlpha = cardOpacity,
+            translucentCards = isTranslucentCards || isLiquidGlass,
+            cardAlpha = if (isLiquidGlass) minOf(cardOpacity, 0.55f) else cardOpacity,
             hasWallpaper = showWallpaper,
             appFontId = appFontId,
             appFontScale = appFontScale,
@@ -144,7 +147,8 @@ fun App() {
                 LocalDesktopSheetOverlay provides desktopSheetOverlayState,
                 LocalContentBottomPadding provides contentBottomPadding,
                 LocalBlurredWallpaper provides blurredWallpaperState,
-                LocalLiveBackdropBlur provides liveBackdropBlurState
+                LocalLiveBackdropBlur provides liveBackdropBlurState,
+                LocalUiStyle provides resolvedUiStyle
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
