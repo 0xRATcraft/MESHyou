@@ -46,6 +46,8 @@ import ru.ratcraft.meshyou.data.remote.PluginCatalogService
 import ru.ratcraft.meshyou.plugin.InstalledPlugin
 import ru.ratcraft.meshyou.plugin.PluginLayout
 import ru.ratcraft.meshyou.plugin.PluginManager
+import ru.ratcraft.meshyou.plugin.PluginRules
+import ru.ratcraft.meshyou.plugin.PluginSandbox
 import ru.ratcraft.meshyou.plugin.PluginManifest
 import ru.ratcraft.meshyou.plugin.PluginRegistry
 import ru.ratcraft.meshyou.plugin.PluginCallResult
@@ -203,6 +205,10 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                 onSettings = { plugin ->
                     settingsManifest = PluginManager.installedManifest(plugin)
                     if (settingsManifest == null) message = "Не удалось прочитать манифест плагина"
+                },
+                onResetCrashes = { plugin ->
+                    PluginSandbox.resetCrashes(plugin.id)
+                    reload()
                 },
                 onPreview = { widget -> previewWidget = widget }
             )
@@ -404,6 +410,7 @@ private fun InstalledList(
     onToggle: (InstalledPlugin, Boolean) -> Unit,
     onDelete: (InstalledPlugin) -> Unit,
     onSettings: (InstalledPlugin) -> Unit,
+    onResetCrashes: (InstalledPlugin) -> Unit,
     onPreview: (PluginWidgetEntry) -> Unit
 ) {
     Column {
@@ -431,6 +438,17 @@ private fun InstalledList(
                             color = if (updateAvailable) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (plugin.crashes > 0) {
+                            Text(
+                                if (plugin.enabled) {
+                                    "Сбоев подряд: ${plugin.crashes} из ${PluginRules.MAX_CONSECUTIVE_CRASHES}"
+                                } else {
+                                    "Отключён после ${plugin.crashes} сбоев подряд"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = plugin.enabled, onCheckedChange = { onToggle(plugin, it) })
@@ -440,6 +458,10 @@ private fun InstalledList(
                                 Spacer(Modifier.width(4.dp))
                             }
                             TextButton(onClick = { onSettings(plugin) }) { Text("Настройки") }
+                            if (plugin.crashes > 0) {
+                                Spacer(Modifier.width(4.dp))
+                                TextButton(onClick = { onResetCrashes(plugin) }) { Text("Сбросить") }
+                            }
                             Spacer(Modifier.width(8.dp))
                             TextButton(onClick = { onDelete(plugin) }) { Text("Удалить") }
                         }
