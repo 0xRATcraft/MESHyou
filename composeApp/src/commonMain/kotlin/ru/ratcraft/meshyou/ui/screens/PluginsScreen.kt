@@ -453,9 +453,13 @@ private fun InstalledList(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = plugin.enabled, onCheckedChange = { onToggle(plugin, it) })
                             Spacer(Modifier.width(12.dp))
-                            widgetsByPlugin[plugin.id]?.firstOrNull()?.let { widget ->
-                                TextButton(onClick = { onPreview(widget) }) { Text("Предпросмотр") }
-                                Spacer(Modifier.width(4.dp))
+                            widgetsByPlugin[plugin.id]?.let { widgets ->
+                                widgets.forEach { widget ->
+                                    TextButton(onClick = { onPreview(widget) }) {
+                                        Text(if (widgets.size == 1) "Предпросмотр" else widget.title)
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                }
                             }
                             TextButton(onClick = { onSettings(plugin) }) { Text("Настройки") }
                             if (plugin.crashes > 0) {
