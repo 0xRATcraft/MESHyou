@@ -438,6 +438,15 @@ private fun InstalledList(
                             color = if (updateAvailable) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (plugin.permissions.isNotEmpty()) {
+                            Text(
+                                "Права: ${plugin.permissions.joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         if (plugin.crashes > 0) {
                             Text(
                                 if (plugin.enabled) {
