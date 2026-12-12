@@ -485,10 +485,36 @@ private fun CatalogList(
             }
         }
         Spacer(Modifier.height(8.dp))
-        val entries = check?.visible?.map { it.entry } ?: catalog?.plugins.orEmpty()
-        if (entries.isEmpty()) {
+        var query by remember { mutableStateOf("") }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            label = { Text("Поиск по названию, id или тегу") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        val allEntries = check?.visible?.map { it.entry } ?: catalog?.plugins.orEmpty()
+        val entries = allEntries.filter { entry ->
+            query.isBlank() || listOfNotNull(
+                entry.name,
+                entry.id,
+                entry.description,
+                entry.author,
+                entry.category
+            ).plus(entry.tags).any { it.contains(query.trim(), ignoreCase = true) }
+        }
+        if (allEntries.isEmpty()) {
             Text(
                 "В каталоге пока пусто.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return@Column
+        }
+        if (entries.isEmpty()) {
+            Text(
+                "Ничего не найдено по запросу «${query.trim()}».",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
