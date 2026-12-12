@@ -23,6 +23,13 @@ concurrency:
   group: build-all-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GRADLE_OPTS: >-
+    -Dorg.gradle.internal.repository.max.retries=8
+    -Dorg.gradle.internal.repository.initial.backoff=3000
+    -Dorg.gradle.parallel=false
+    -Dorg.gradle.workers.max=2
+
 jobs:
   tests:
     name: Unit tests
@@ -49,6 +56,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         variant: [plugins, noplugins]
     env:
@@ -137,6 +145,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         variant: [plugins, noplugins]
     env:
@@ -221,6 +230,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         variant: [plugins, noplugins]
     env:
@@ -340,6 +350,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         variant: [plugins, noplugins]
     env:
@@ -474,6 +485,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         variant: [plugins, noplugins]
     env:
@@ -500,15 +512,20 @@ jobs:
       - name: Build DEB and app image
         run: |
           set -euo pipefail
-          for attempt in 1 2 3; do
+          delays=(0 30 90 180)
+          for attempt in 1 2 3 4; do
+            pause="${delays[$((attempt - 1))]}"
+            if [ "$pause" -gt 0 ]; then
+              echo "Waiting ${pause}s before attempt $attempt (Maven Central rate limit)"
+              sleep "$pause"
+            fi
             echo "Gradle attempt $attempt"
-            if ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true $PLUGINS_PROP --no-daemon --stacktrace; then
+            if ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true $PLUGINS_PROP --no-daemon --max-workers=2 --stacktrace; then
               exit 0
             fi
             echo "::warning::Gradle attempt $attempt failed, retrying"
-            sleep 20
           done
-          echo "::error::Gradle build failed after 3 attempts"
+          echo "::error::Gradle build failed after 4 attempts"
           exit 1
 
       - name: Build AppImage with appimagetool
