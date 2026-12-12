@@ -46,10 +46,18 @@ import ru.ratcraft.meshyou.plugin.PluginLayout
 import ru.ratcraft.meshyou.plugin.PluginManager
 import ru.ratcraft.meshyou.plugin.PluginManifest
 import ru.ratcraft.meshyou.plugin.PluginRegistry
+import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginCatalogValidator
+import ru.ratcraft.meshyou.plugin.PluginRegistries
+import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
 import ru.ratcraft.meshyou.plugin.PluginSettingsStore
+import ru.ratcraft.meshyou.plugin.PluginUiParser
+import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
+import ru.ratcraft.meshyou.ui.components.PluginWidgetViewport
 import ru.ratcraft.meshyou.plugin.fsDelete
 import ru.ratcraft.meshyou.plugin.joinPath
 import ru.ratcraft.meshyou.plugin.pickPluginArchive
+import kotlinx.serialization.json.Json
 
 /**
  * Вкладка «Плагины»: установленные пакеты и каталог.
@@ -68,6 +76,7 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     var pendingArchive by remember { mutableStateOf<String?>(null) }
     var pendingSha by remember { mutableStateOf<String?>(null) }
     var settingsManifest by remember { mutableStateOf<PluginManifest?>(null) }
+    var previewWidget by remember { mutableStateOf<PluginWidgetEntry?>(null) }
 
     val scope = rememberCoroutineScope()
     val catalogService = remember { PluginCatalogService() }
@@ -84,10 +93,15 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
         isLoading = false
     }
 
-    fun requestInstall(archivePath: String, sha: String?) {
+    fun requestInstall(archivePath: String, sha: String?, entry: PluginCatalogEntry? = null) {
         runCatching { PluginManager.inspect(archivePath) }
-            .onSuccess {
-                pendingManifest = it
+            .onSuccess { manifest ->
+                if (entry != null && !PluginCatalogValidator.matchesCatalog(manifest, entry)) {
+                    message = "Манифест не совпадает с записью каталога — установка заблокирована"
+                    runCatching { fsDelete(archivePath) }
+                    return@onSuccess
+                }
+                pendingManifest = manifest
                 pendingArchive = archivePath
                 pendingSha = sha
             }
@@ -117,9 +131,21 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
         }
 
         if (segment == 0) {
+            val stringOverrides = remember(registry) { PluginRegistries.stringOverrides(registry) }
+            if (stringOverrides.isNotEmpty()) {
+                Text(
+                    "Надписи изменены плагином ${stringOverrides.first()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             InstalledList(
                 plugins = registry.plugins,
                 catalog = catalog,
+                widgetsByPlugin = remember(registry) {
+                    PluginRegistries.widgets(registry).groupBy { it.pluginId }
+                },
                 onInstallFile = {
                     val path = pickPluginArchive()
                     if (path == null) {
@@ -139,7 +165,8 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                 onSettings = { plugin ->
                     settingsManifest = PluginManager.installedManifest(plugin)
                     if (settingsManifest == null) message = "Не удалось прочитать манифест плагина"
-                }
+                },
+                onPreview = { widget -> previewWidget = widget }
             )
         } else {
             CatalogList(
@@ -166,7 +193,7 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                                 return@launch
                             }
                             catalogService.downloadPackage(entry, target)
-                                .onSuccess { requestInstall(target, entry.sha256) }
+                                .onSuccess { requestInstall(target, entry.sha256, entry) }
                                 .onFailure { message = it.message }
                         }
                     }
@@ -205,6 +232,43 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     settingsManifest?.let { manifest ->
         PluginSettingsDialog(manifest) { settingsManifest = null }
     }
+
+    previewWidget?.let { widget ->
+        PluginPreviewDialog(widget) { previewWidget = null }
+    }
+}
+
+@Composable
+private fun PluginPreviewDialog(widget: PluginWidgetEntry, onDismiss: () -> Unit) {
+    val result = remember(widget) { PluginRuntimeHost.callWidget(widget.pluginId, widget.widgetId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${widget.title} · ${widget.pluginName}") },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                when (result) {
+                    is PluginCallResult.Success -> {
+                        val node = remember(result.json) {
+                            runCatching { PluginUiParser.parse(Json.parseToJsonElement(result.json)) }
+                                .getOrDefault(ru.ratcraft.meshyou.plugin.PluginUiNode.Unknown("json"))
+                        }
+                        PluginWidgetViewport(node)
+                    }
+                    is PluginCallResult.Failure -> Text("Ошибка плагина: ${result.message}")
+                    PluginCallResult.EngineUnavailable -> Text(
+                        "Движок плагинов (QuickJS) не подключён в этой сборке — предпросмотр недоступен.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
 }
 
 @Composable
@@ -290,10 +354,12 @@ private fun SegmentButton(title: String, selected: Boolean, onClick: () -> Unit)
 private fun InstalledList(
     plugins: List<InstalledPlugin>,
     catalog: PluginCatalog?,
+    widgetsByPlugin: Map<String, List<PluginWidgetEntry>>,
     onInstallFile: () -> Unit,
     onToggle: (InstalledPlugin, Boolean) -> Unit,
     onDelete: (InstalledPlugin) -> Unit,
-    onSettings: (InstalledPlugin) -> Unit
+    onSettings: (InstalledPlugin) -> Unit,
+    onPreview: (PluginWidgetEntry) -> Unit
 ) {
     Column {
         Button(onClick = onInstallFile) { Text("Установить из файла (.myp)") }
@@ -324,6 +390,10 @@ private fun InstalledList(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = plugin.enabled, onCheckedChange = { onToggle(plugin, it) })
                             Spacer(Modifier.width(12.dp))
+                            widgetsByPlugin[plugin.id]?.firstOrNull()?.let { widget ->
+                                TextButton(onClick = { onPreview(widget) }) { Text("Предпросмотр") }
+                                Spacer(Modifier.width(4.dp))
+                            }
                             TextButton(onClick = { onSettings(plugin) }) { Text("Настройки") }
                             Spacer(Modifier.width(8.dp))
                             TextButton(onClick = { onDelete(plugin) }) { Text("Удалить") }
