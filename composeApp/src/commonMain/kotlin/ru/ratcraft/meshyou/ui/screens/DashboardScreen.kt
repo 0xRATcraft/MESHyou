@@ -1270,7 +1270,7 @@ private fun DashboardBlockItemContent(
         }
 
         DashboardBlockType.PLUGIN_WIDGETS -> {
-            DashboardPluginWidgetsCard()
+            DashboardPluginWidgetsCard(onNavigate)
         }
     }
 }
@@ -1280,7 +1280,7 @@ private fun DashboardBlockItemContent(
  * что и в предпросмотре, с обновлением по `refreshMs` из манифеста.
  */
 @Composable
-private fun DashboardPluginWidgetsCard() {
+private fun DashboardPluginWidgetsCard(onNavigate: (MainTab) -> Unit) {
     val revision by PluginEvents.revision.collectAsState()
     val widgets = remember(revision) { PluginRegistries.widgets() }
     if (widgets.isEmpty()) {
@@ -1302,12 +1302,12 @@ private fun DashboardPluginWidgetsCard() {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        widgets.forEach { widget -> DashboardPluginWidgetCard(widget) }
+        widgets.forEach { widget -> DashboardPluginWidgetCard(widget, onNavigate) }
     }
 }
 
 @Composable
-private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry) {
+private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry, onNavigate: (MainTab) -> Unit) {
     val revision by PluginEvents.revision.collectAsState()
     val locale = remember(revision, widget.widgetId) { PluginPrefs.stringsLocale() }
     var tick by remember(widget.widgetId) { mutableStateOf(0) }
@@ -1351,10 +1351,20 @@ private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry) {
                         val strings = remember(locale) { PluginStrings.load(locale = locale).values }
                         CompositionLocalProvider(LocalPluginStrings provides strings) {
                             PluginWidgetViewport(node, onAction = { action ->
-                                if (action is PluginAction.OpenUrl &&
-                                    PluginLinkPolicy.allows(widget.pluginId, action.url)
-                                ) {
-                                    ru.ratcraft.meshyou.ui.platform.openExternalUrl(action.url)
+                                when (action) {
+                                    is PluginAction.OpenUrl ->
+                                        if (PluginLinkPolicy.allows(widget.pluginId, action.url)) {
+                                            ru.ratcraft.meshyou.ui.platform.openExternalUrl(action.url)
+                                        }
+
+                                    is PluginAction.Navigate ->
+                                        MainTab.entries
+                                            .firstOrNull { it.name.equals(action.tab, ignoreCase = true) }
+                                            ?.let(onNavigate)
+
+                                    is PluginAction.Command -> Unit
+
+                                    PluginAction.Refresh -> tick += 1
                                 }
                             })
                         }
