@@ -1,5 +1,6 @@
 package ru.ratcraft.meshyou.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,6 +55,7 @@ import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
 import ru.ratcraft.meshyou.plugin.PluginSettingsStore
 import ru.ratcraft.meshyou.plugin.PluginUiParser
 import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
+import ru.ratcraft.meshyou.plugin.PluginPrefs
 import ru.ratcraft.meshyou.plugin.PluginStrings
 import ru.ratcraft.meshyou.ui.components.LocalPluginStrings
 import ru.ratcraft.meshyou.ui.components.PluginWidgetViewport
@@ -80,6 +82,7 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     var pendingSha by remember { mutableStateOf<String?>(null) }
     var settingsManifest by remember { mutableStateOf<PluginManifest?>(null) }
     var previewWidget by remember { mutableStateOf<PluginWidgetEntry?>(null) }
+    var stringsLocale by remember { mutableStateOf(PluginPrefs.stringsLocale()) }
 
     val scope = rememberCoroutineScope()
     val catalogService = remember { PluginCatalogService() }
@@ -141,6 +144,38 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(8.dp))
+            }
+            val pluginLocales = remember(registry) { PluginStrings.availableLocales(registry) }
+            if (pluginLocales.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    Text(
+                        "Язык надписей:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 6.dp, top = 10.dp)
+                    )
+                    TextButton(onClick = {
+                        stringsLocale = null
+                        PluginPrefs.setStringsLocale(null)
+                    }) {
+                        Text(
+                            "Общий",
+                            fontWeight = if (stringsLocale == null) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                    pluginLocales.forEach { (code, name) ->
+                        TextButton(onClick = {
+                            stringsLocale = code
+                            PluginPrefs.setStringsLocale(code)
+                        }) {
+                            Text(
+                                name,
+                                fontWeight = if (stringsLocale == code) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
             }
             InstalledList(
@@ -237,12 +272,16 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
     }
 
     previewWidget?.let { widget ->
-        PluginPreviewDialog(widget) { previewWidget = null }
+        PluginPreviewDialog(widget, onDismiss = { previewWidget = null }, locale = stringsLocale)
     }
 }
 
 @Composable
-private fun PluginPreviewDialog(widget: PluginWidgetEntry, onDismiss: () -> Unit) {
+private fun PluginPreviewDialog(
+    widget: PluginWidgetEntry,
+    onDismiss: () -> Unit,
+    locale: String? = null
+) {
     val result = remember(widget) { PluginRuntimeHost.callWidget(widget.pluginId, widget.widgetId) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -259,7 +298,7 @@ private fun PluginPreviewDialog(widget: PluginWidgetEntry, onDismiss: () -> Unit
                             runCatching { PluginUiParser.parse(Json.parseToJsonElement(result.json)) }
                                 .getOrDefault(ru.ratcraft.meshyou.plugin.PluginUiNode.Unknown("json"))
                         }
-                        val strings = remember { PluginStrings.load().values }
+                        val strings = remember(locale) { PluginStrings.load(locale = locale).values }
                         CompositionLocalProvider(LocalPluginStrings provides strings) {
                             PluginWidgetViewport(node)
                         }
