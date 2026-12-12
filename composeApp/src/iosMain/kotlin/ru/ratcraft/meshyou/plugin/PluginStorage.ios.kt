@@ -5,10 +5,7 @@ package ru.ratcraft.meshyou.plugin
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
-import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.sizeOf
 import kotlinx.cinterop.convert
-import kotlinx.cinterop.reinterpret
 import kotlinx.cinterop.usePinned
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSFileManager
@@ -18,16 +15,6 @@ import platform.posix.fclose
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fwrite
-import platform.posix.memset
-import platform.zlib.ZLIB_VERSION
-import platform.zlib.Z_BUF_ERROR
-import platform.zlib.Z_NO_FLUSH
-import platform.zlib.Z_OK
-import platform.zlib.Z_STREAM_END
-import platform.zlib.inflate
-import platform.zlib.inflateEnd
-import platform.zlib.inflateInit2_
-import platform.zlib.z_stream_s
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun pluginRootDir(): String {
@@ -147,44 +134,9 @@ actual fun fsWriteBytes(path: String, bytes: ByteArray): Boolean {
     }
 }
 
-/** Распаковка raw DEFLATE через zlib (доступен в Kotlin/Native на Apple). */
-@OptIn(ExperimentalForeignApi::class)
-actual fun inflateRaw(data: ByteArray): ByteArray? {
-    if (data.isEmpty()) return ByteArray(0)
-    return try {
-        memScoped {
-            val stream = alloc<z_stream_s>()
-            stream.zalloc = null
-            stream.zfree = null
-            stream.opaque = null
-            if (inflateInit2_(stream.ptr, -15, ZLIB_VERSION, sizeOf<z_stream_s>().convert()) != Z_OK) {
-                return@memScoped null
-            }
-            try {
-                val output = mutableListOf<ByteArray>()
-                val buffer = ByteArray(64 * 1024)
-                data.usePinned { inputPinned ->
-                    stream.next_in = inputPinned.addressOf(0).reinterpret()
-                    stream.avail_in = data.size.convert()
-                    buffer.usePinned { outputPinned ->
-                        while (true) {
-                            stream.next_out = outputPinned.addressOf(0).reinterpret()
-                            stream.avail_out = buffer.size.convert()
-                            val code = inflate(stream.ptr, Z_NO_FLUSH)
-                            val produced = buffer.size - stream.avail_out.toInt()
-                            if (produced > 0) output += buffer.copyOf(produced)
-                            if (code == Z_STREAM_END) break
-                            if (code != Z_OK && code != Z_BUF_ERROR) return@memScoped null
-                            if (code == Z_BUF_ERROR && produced == 0) break
-                        }
-                    }
-                }
-                output.fold(ByteArray(0)) { acc, part -> acc + part }
-            } finally {
-                inflateEnd(stream.ptr)
-            }
-        }
-    } catch (_: Throwable) {
-        null
-    }
-}
+/**
+ * Raw DEFLATE на iOS пока не поддержан: собственные пакеты .myp пишутся без
+ * сжатия, поэтому распаковка не требуется. Сжатые записи честно вернут null,
+ * и установка сообщит об ошибке вместо падения приложения.
+ */
+actual fun inflateRaw(data: ByteArray): ByteArray? = null
