@@ -45,6 +45,8 @@ import ru.ratcraft.meshyou.data.remote.PluginCatalogEntry
 import ru.ratcraft.meshyou.data.remote.PluginCatalogService
 import ru.ratcraft.meshyou.plugin.InstalledPlugin
 import ru.ratcraft.meshyou.plugin.PluginLayout
+import ru.ratcraft.meshyou.plugin.PluginAction
+import ru.ratcraft.meshyou.plugin.PluginLinkPolicy
 import ru.ratcraft.meshyou.plugin.PluginManager
 import ru.ratcraft.meshyou.plugin.PluginRules
 import ru.ratcraft.meshyou.plugin.PluginSandbox
@@ -306,7 +308,11 @@ private fun PluginPreviewDialog(
                         }
                         val strings = remember(locale) { PluginStrings.load(locale = locale).values }
                         CompositionLocalProvider(LocalPluginStrings provides strings) {
-                            PluginWidgetViewport(node)
+                            PluginWidgetViewport(node, onAction = { action ->
+                                if (action is PluginAction.OpenUrl && PluginLinkPolicy.allows(widget.pluginId, action.url)) {
+                                    ru.ratcraft.meshyou.ui.platform.openExternalUrl(action.url)
+                                }
+                            })
                         }
                     }
                     is PluginCallResult.Failure -> Text("Ошибка плагина: ${result.message}")

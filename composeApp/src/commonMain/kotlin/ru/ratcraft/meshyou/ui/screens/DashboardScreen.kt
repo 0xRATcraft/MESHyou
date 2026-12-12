@@ -46,11 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ratcraft.meshyou.data.model.*
 import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginAction
 import ru.ratcraft.meshyou.plugin.PluginEvents
+import ru.ratcraft.meshyou.plugin.PluginLinkPolicy
 import ru.ratcraft.meshyou.plugin.PluginPrefs
 import ru.ratcraft.meshyou.plugin.PluginRegistries
 import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
 import ru.ratcraft.meshyou.plugin.PluginStrings
+import ru.ratcraft.meshyou.plugin.PluginManager
 import ru.ratcraft.meshyou.plugin.PluginUiParser
 import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
 import ru.ratcraft.meshyou.ui.components.LocalPluginStrings
@@ -1347,7 +1350,13 @@ private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry) {
                     } else {
                         val strings = remember(locale) { PluginStrings.load(locale = locale).values }
                         CompositionLocalProvider(LocalPluginStrings provides strings) {
-                            PluginWidgetViewport(node)
+                            PluginWidgetViewport(node, onAction = { action ->
+                                if (action is PluginAction.OpenUrl &&
+                                    PluginLinkPolicy.allows(widget.pluginId, action.url)
+                                ) {
+                                    ru.ratcraft.meshyou.ui.platform.openExternalUrl(action.url)
+                                }
+                            })
                         }
                     }
                 }
