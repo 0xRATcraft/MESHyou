@@ -154,6 +154,7 @@ object PluginManager {
     fun uninstall(id: String): Boolean {
         val registry = loadRegistry()
         val plugin = registry.plugins.firstOrNull { it.id == id } ?: return false
+        PluginRuntimeHost.dispose(id)
         fsDelete(joinPath(PluginLayout.installedDir(), id))
         fsDelete(joinPath(PluginLayout.packagesDir(), id))
         fsDelete(PluginLayout.dataDir(id))

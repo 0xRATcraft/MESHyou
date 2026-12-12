@@ -16,11 +16,23 @@ object PluginRuntimeHost {
         val engine: PluginEngine?
     )
 
+    private data class Cached(val fingerprint: String, val loaded: Loaded)
+
+    // Контекст живёт, пока не изменились версия, память или включённость плагина:
+    // повторный рендер виджета не пересоздаёт движок. Гонка двух потоков приводит
+    // лишь к лишнему созданию контекста, данные плагина при этом не теряются.
+    private val cache = mutableMapOf<String, Cached>()
+
     fun load(pluginId: String): Loaded? {
         val registry = PluginManager.loadRegistry()
         val plugin = registry.plugins.firstOrNull { it.id == pluginId } ?: return null
         if (!plugin.enabled) return null
         val manifest = PluginManager.installedManifest(plugin) ?: return null
+        val fingerprint = fingerprints(plugin)
+        cache[pluginId]?.let { cached ->
+            if (cached.fingerprint == fingerprint) return cached.loaded
+            dispose(pluginId)
+        }
         val baseDir = PluginLayout.installedVersionDir(plugin.id, plugin.version)
         val script = fsReadText(joinPath(baseDir, manifest.entry)) ?: return null
         val engine = createPluginEngine(
@@ -28,8 +40,14 @@ object PluginRuntimeHost {
             entryScript = script,
             memoryLimitBytes = PluginMemoryPolicy.toBytes(plugin.memoryLimitMb)
         )
-        return Loaded(plugin, manifest, script, engine)
+        val loaded = Loaded(plugin, manifest, script, engine)
+        cache[pluginId] = Cached(fingerprint, loaded)
+        return loaded
     }
+
+    /** Версия, память и включённость: при их смене контекст пересоздаётся. */
+    private fun fingerprints(plugin: InstalledPlugin): String =
+        "${plugin.id}|${plugin.version}|${plugin.memoryLimitMb}|${plugin.enabled}"
 
     fun callWidget(pluginId: String, widgetId: String): PluginCallResult =
         call(pluginId, "render", """{"widgetId":"$widgetId"}""", PluginSandbox.RENDER_TIMEOUT_MS)
@@ -74,7 +92,7 @@ object PluginRuntimeHost {
     }
 
     fun dispose(pluginId: String) {
-        // Движок создаётся на каждый вызов; явное освобождение — следующий шаг после
-        // подключения нативного QuickJS (кэш контекстов на плагин).
+        val cached = cache.remove(pluginId) ?: return
+        runCatching { cached.loaded.engine?.dispose() }
     }
 }
