@@ -102,8 +102,8 @@ android {
         applicationId = "ru.ratcraft.meshyou"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 50
-        versionName = "2.10.6"
+        versionCode = 51
+        versionName = "2.10.7"
     }
     packaging {
         resources {
@@ -175,7 +175,7 @@ compose.desktop {
             }
             targetFormats(*formats.toTypedArray())
             packageName = "MESHyou"
-            packageVersion = "2.10.6"
+            packageVersion = "2.10.7"
             description = "MESHyou - Mesh diary client"
             vendor = "RATcraft"
 

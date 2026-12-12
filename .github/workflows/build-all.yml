@@ -187,6 +187,22 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare Windows signing certificate
+        shell: pwsh
+        env:
+          CERT_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CERT_B64)) {
+            "SIGN_WINDOWS=0" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            Write-Host "No WINDOWS_CERT_PFX_BASE64 secret: skipping Authenticode signing"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "meshyou-windows.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT_B64))
+          "PFX_PATH=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "SIGN_WINDOWS=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "Certificate ready: $pfx"
+
       - name: Build MSI, EXE and app image
         shell: pwsh
         run: .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe :composeApp:createDistributable -PwindowsBuild=true --no-daemon --stacktrace
@@ -229,6 +245,38 @@ jobs:
           if (-not $produced) { throw "No Windows artifacts were produced under $buildRoot" }
           $produced | Select-Object Name, Length
           "version=$version" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+
+      - name: Sign Windows installers
+        if: env.SIGN_WINDOWS == '1'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'x64' } | Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { throw "signtool.exe not found in Windows SDK" }
+          $targets = Get-ChildItem out -File | Where-Object { $_.Extension -in '.msi', '.exe' }
+          if (-not $targets) { throw "no Windows installers found in out/" }
+          foreach ($f in $targets) {
+            & $signtool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $env:PFX_PATH /p $env:WINDOWS_CERT_PASSWORD $f.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+          }
+          Get-ChildItem out -Filter *.sha256 | Remove-Item -Force
+          Get-ChildItem out -File | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+          }
+
+      - name: Verify Windows signatures
+        if: env.SIGN_WINDOWS == '1'
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem out -File | Where-Object { $_.Extension -in '.msi', '.exe' }
+          foreach ($f in $signed) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            Write-Host "$($f.Name): $($sig.Status) / $($sig.SignerCertificate.Subject)"
+            if (-not $sig.SignerCertificate) { throw "unsigned file: $($f.Name)" }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -368,6 +416,69 @@ jobs:
           done
           ls -la
 
+      - name: Import GPG signing key
+        env:
+          GPG_KEY_B64: ${{ secrets.LINUX_GPG_PRIVATE_KEY_BASE64 }}
+        run: |
+          if [ -z "${GPG_KEY_B64:-}" ]; then
+            echo "SIGN_LINUX=0" >> "$GITHUB_ENV"
+            echo "No LINUX_GPG_PRIVATE_KEY_BASE64 secret: skipping GPG signing"
+            exit 0
+          fi
+          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+          printf '%s' "$GPG_KEY_B64" | base64 -d | gpg --batch --import
+          KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/ {print $5; exit}')
+          if [ -z "$KEY_ID" ]; then
+            echo "::error::GPG key import failed"
+            exit 1
+          fi
+          {
+            echo "SIGN_LINUX=1"
+            echo "GPG_KEY_ID=$KEY_ID"
+          } >> "$GITHUB_ENV"
+          echo "GPG key imported: $KEY_ID"
+
+      - name: Sign Linux artifacts
+        if: env.SIGN_LINUX == '1'
+        env:
+          GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -n "${GPG_PASSPHRASE:-}" ]; then
+            GPG_ARGS=(--batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE")
+          else
+            GPG_ARGS=(--batch --yes)
+          fi
+          cd out
+          for f in MESHyou-*; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.asc|*.sha256) continue ;;
+            esac
+            gpg "${GPG_ARGS[@]}" --armor --detach-sign -u "$GPG_KEY_ID" "$f"
+            echo "signed: $f"
+          done
+          cat MESHyou-*.sha256 > SHA256SUMS.txt
+          gpg "${GPG_ARGS[@]}" --armor --detach-sign -u "$GPG_KEY_ID" SHA256SUMS.txt
+          ls -la
+
+      - name: Verify GPG signatures
+        if: env.SIGN_LINUX == '1'
+        run: |
+          cd out
+          for f in MESHyou-*; do
+            case "$f" in
+              *.asc|*.sha256) continue ;;
+            esac
+            if [ -f "$f.asc" ]; then
+              gpg --verify "$f.asc" "$f"
+            else
+              echo "::error::missing signature for $f"
+              exit 1
+            fi
+          done
+          gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifact
@@ -402,7 +513,7 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           ls -la dist
-          NOTES="Автоматическая сборка MESHyou. iOS — unsigned IPA (установка требует переподписи). Windows MSI/EXE, macOS DMG и Linux DEB/AppImage не подписаны."
+          NOTES="Автоматическая сборка MESHyou. Android APK, Windows MSI/EXE и Linux DEB/AppImage подписываются, если в репозитории заданы секреты подписи (иначе собираются без подписи). Windows-сертификат самоподписанный — SmartScreen может показать предупреждение. Linux-артефакты сопровождаются GPG-подписями .asc и SHA256SUMS.txt.asc. iOS — unsigned IPA (установка требует переподписи), macOS DMG не подписан."
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber
           else

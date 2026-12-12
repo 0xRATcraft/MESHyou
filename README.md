@@ -153,6 +153,53 @@ git tag v2.10.3
 git push origin v2.10.3
 ```
 
+### Подпись артефактов
+
+Сборка подписывает то, для чего в репозитории заданы секреты. Без секретов
+артефакты собираются как раньше (Android — debug APK, остальное — без подписи),
+и сборка не падает.
+
+| Платформа | Секреты | Что подписывается |
+|-----------|---------|-------------------|
+| Android | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | release APK (v1/v2/v3) |
+| Windows | `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD` | MSI и EXE (Authenticode, SHA-256 + timestamp) |
+| Linux | `LINUX_GPG_PRIVATE_KEY_BASE64`, `LINUX_GPG_PASSPHRASE` | `.deb` и `.AppImage` — открепленные `.asc`, плюс `SHA256SUMS.txt.asc` |
+
+Windows-сертификат может быть самоподписанным: подпись валидна и подтверждает
+целостность файла, но SmartScreen всё равно покажет «неизвестный издатель» —
+для его устранения нужен платный доверенный сертификат.
+
+Генерация ключей (Windows, PowerShell, JDK 17):
+
+```powershell
+# Android keystore
+keytool -genkeypair -v -keystore meshyou-release.jks -alias meshyou `
+  -keyalg RSA -keysize 2048 -validity 10000 -storetype JKS
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("meshyou-release.jks")) | Set-Clipboard
+
+# Windows Authenticode (самоподписанный, 3 года)
+$cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=MESHyou" `
+  -KeyUsage DigitalSignature -FriendlyName "MESHyou code signing" `
+  -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(3)
+$pwd = ConvertTo-SecureString -String "ВАШ_ПАРОЛЬ" -Force -AsPlainText
+Export-PfxCertificate -Cert $cert -FilePath meshyou-windows.pfx -Password $pwd
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("meshyou-windows.pfx")) | Set-Clipboard
+```
+
+GPG-ключ для Linux (Linux/WSL):
+
+```bash
+gpg --batch --quick-generate-key "MESHyou <release@example.com>" rsa3072 sign 0
+gpg --armor --export-secret-keys "MESHyou" | base64 -w0   # -> LINUX_GPG_PRIVATE_KEY_BASE64
+```
+
+Проверка подписи пользователем:
+
+```bash
+gpg --verify MESHyou-2.10.7-linux.deb.asc MESHyou-2.10.7-linux.deb
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+```
+
 ---
 
 ## Стек
