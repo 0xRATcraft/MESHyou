@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -485,8 +487,6 @@ private fun InstalledList(
     onPreview: (PluginWidgetEntry) -> Unit
 ) {
     Column {
-        Button(onClick = onInstallFile) { Text("Установить из файла (.myp)") }
-        Spacer(Modifier.height(12.dp))
         if (plugins.isEmpty()) {
             Text(
                 "Плагинов пока нет. Установите пакет или выберите плагин в каталоге.",
@@ -500,7 +500,19 @@ private fun InstalledList(
                 val catalogVersion = catalog?.plugins?.firstOrNull { it.id == plugin.id }?.version
                 val updateAvailable = catalogVersion != null &&
                     PluginManager.isUpdateAvailable(plugin, catalogVersion)
-                Card(Modifier.fillMaxWidth()) {
+                val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+                Card(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isGlass) Modifier.liquidGlass(RoundedCornerShape(20.dp))
+                            else Modifier
+                        ),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isGlass) Color.Transparent
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(plugin.name, fontWeight = FontWeight.SemiBold)
                         Text(
@@ -636,7 +648,20 @@ private fun CatalogList(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(entries, key = { it.id }) { entry ->
                 val installedPlugin = installed.plugins.firstOrNull { it.id == entry.id }
-                Card(Modifier.fillMaxWidth().clickable { onSelect(entry) }) {
+                val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+                Card(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelect(entry) }
+                        .then(
+                            if (isGlass) Modifier.liquidGlass(RoundedCornerShape(20.dp))
+                            else Modifier
+                        ),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isGlass) Color.Transparent
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(entry.name, fontWeight = FontWeight.SemiBold)
                         entry.description?.let {
@@ -793,6 +818,9 @@ private fun CatalogScreen(
     onSelect: (PluginCatalogEntry) -> Unit
 ) {
     Column(Modifier.fillMaxWidth()) {
+        LaunchedEffect(catalog == null) {
+            if (catalog == null && !isLoading) onRefresh()
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("Назад") }
             Spacer(Modifier.width(4.dp))
