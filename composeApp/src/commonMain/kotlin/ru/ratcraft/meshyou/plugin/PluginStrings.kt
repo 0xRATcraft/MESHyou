@@ -20,6 +20,16 @@ object PluginStrings {
         registry: PluginRegistry = PluginManager.loadRegistry(),
         locale: String? = null
     ): Overrides {
+        // Дашборд перерисовывает виджеты по refreshMs, поэтому файлы надписей
+        // читаются только при смене состава плагинов, версии или языка.
+        val key = buildString {
+            append(locale.orEmpty())
+            registry.plugins.filter { it.enabled }.forEach { plugin ->
+                append('|').append(plugin.id).append(':').append(plugin.version)
+            }
+        }
+        if (cacheKey == key) cacheValue?.let { return it }
+
         val collected = linkedMapOf<String, String>()
         var modifiedBy: String? = null
 
@@ -41,8 +51,14 @@ object PluginStrings {
                 }
             }
         }
-        return Overrides(collected, modifiedBy)
+        val result = Overrides(collected, modifiedBy)
+        cacheKey = key
+        cacheValue = result
+        return result
     }
+
+    private var cacheKey: String? = null
+    private var cacheValue: Overrides? = null
 
     /** Языки, объявленные установленными плагинами: код → название. */
     fun availableLocales(
