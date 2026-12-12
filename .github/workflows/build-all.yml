@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -77,7 +77,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -207,7 +207,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -240,7 +240,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -254,8 +254,48 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libfuse2 file
 
-      - name: Build DEB and AppImage
-        run: ./gradlew :composeApp:packageDeb :composeApp:packageAppImage -PlinuxBuild=true --no-daemon --stacktrace
+      - name: Build DEB and app image
+        run: ./gradlew :composeApp:packageDeb :composeApp:createDistributable -PlinuxBuild=true --no-daemon --stacktrace
+
+      - name: Build AppImage with appimagetool
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          APP_DIR_SRC=composeApp/build/compose/binaries/main/app/MESHyou
+          if [ ! -d "$APP_DIR_SRC" ]; then
+            echo "::error::app image not found at $APP_DIR_SRC"
+            find composeApp/build/compose/binaries -maxdepth 4 -type d || true
+            exit 1
+          fi
+
+          APPDIR="$PWD/AppDir"
+          rm -rf "$APPDIR"
+          mkdir -p "$APPDIR/usr"
+          cp -a "$APP_DIR_SRC"/. "$APPDIR/usr/"
+
+          ln -sfn usr/bin/MESHyou "$APPDIR/AppRun"
+
+          printf '%s\n' \
+            '[Desktop Entry]' \
+            'Type=Application' \
+            'Name=MESHyou' \
+            'Comment=MESHyou - Mesh diary client' \
+            'Exec=MESHyou' \
+            'Icon=meshyou' \
+            'Terminal=false' \
+            'Categories=Education;' > "$APPDIR/meshyou.desktop"
+
+          cp composeApp/src/desktopMain/resources/icon.png "$APPDIR/meshyou.png"
+
+          wget -q -O appimagetool \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+
+          mkdir -p out
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run --no-appstream \
+            "$APPDIR" "out/MESHyou-${VERSION}-linux.AppImage"
+          chmod +x "out/MESHyou-${VERSION}-linux.AppImage"
+          ls -la out
 
       - name: Collect artifacts
         id: collect
