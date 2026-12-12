@@ -810,9 +810,13 @@ fun MeshMainApp(
                                     .fillMaxWidth()
                                     .then(
                                         if (!isMenuActive) {
-                                            Modifier
-                                                .cardBackdropBlur(topBarShape)
-                                                .background(headerContainerColor, topBarShape)
+                                            if (LocalUiStyle.current == UiStyle.LIQUID_GLASS) {
+                                                Modifier.liquidGlass(topBarShape, tintStrength = 0.6f)
+                                            } else {
+                                                Modifier
+                                                    .cardBackdropBlur(topBarShape)
+                                                    .background(headerContainerColor, topBarShape)
+                                            }
                                         } else {
                                             Modifier
                                         }

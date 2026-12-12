@@ -1920,12 +1920,15 @@ internal fun ExpressiveSegmentedCard(
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val shape = segmentedItemShape(index, count)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (isGlass) Modifier.liquidGlass(shape) else Modifier)
             .searchHighlight(highlighted, cornerRadius = 18.dp),
-        shape = segmentedItemShape(index, count),
-        color = containerColor
+        shape = shape,
+        color = if (isGlass) Color.Transparent else containerColor
     ) {
         Column(
             modifier = Modifier
