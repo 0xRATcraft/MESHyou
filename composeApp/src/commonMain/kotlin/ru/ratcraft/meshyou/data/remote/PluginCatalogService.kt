@@ -1,6 +1,8 @@
 package ru.ratcraft.meshyou.data.remote
 
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -68,6 +70,7 @@ class PluginCatalogService(
             return Result.success(cachedValue)
         }
         return runCatching {
+            withContext(NonCancellable) {
             val response = httpClient.get(CATALOG_URL) {
                 header("User-Agent", "MESHyou-KMP")
                 header("Accept", "application/json")
@@ -79,6 +82,7 @@ class PluginCatalogService(
             cached = parsed
             cachedAt = nowMs
             parsed
+            }
         }
     }
 

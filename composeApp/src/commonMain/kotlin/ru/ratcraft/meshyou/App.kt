@@ -1854,6 +1854,10 @@ fun ExpressiveFloatingDock(
     val dpSpring = remember { spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.85f, stiffness = 500f) }
     val colorSpring = remember { spring<Color>(dampingRatio = 1f, stiffness = 900f) }
 
+    val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val fontScale = LocalDensity.current.fontScale
+    val dockHeight = (56 * fontScale.coerceIn(1f, 1.45f)).dp
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1864,7 +1868,11 @@ fun ExpressiveFloatingDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .height(dockHeight)
+                .then(
+                    if (isGlass) Modifier.liquidGlass(PillShape, tintStrength = 0.5f)
+                    else Modifier
+                ),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1942,10 +1950,10 @@ fun ExpressiveFloatingDock(
                         label = "dockEndRadius_$index"
                     )
                     val containerColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity)
+                        targetValue = when {
+                            isSelected -> MaterialTheme.colorScheme.primary
+                            isGlass -> Color.Transparent
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity)
                         },
                         animationSpec = colorSpring,
                         label = "dockBg_$index"
@@ -1990,7 +1998,7 @@ fun ExpressiveFloatingDock(
                                 scaleY = activeScale
                             }
                             .then(
-                                if (!isSelected) Modifier.liveDockBackdropBlur(segmentShape)
+                                if (!isSelected && !isGlass) Modifier.liveDockBackdropBlur(segmentShape)
                                 else Modifier
                             )
                             .clip(segmentShape)

@@ -1,8 +1,12 @@
 package ru.ratcraft.meshyou.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,10 +66,15 @@ import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
 import ru.ratcraft.meshyou.plugin.PluginPrefs
 import ru.ratcraft.meshyou.plugin.PluginStrings
 import ru.ratcraft.meshyou.ui.components.LocalPluginStrings
+import ru.ratcraft.meshyou.ui.theme.LocalUiStyle
+import ru.ratcraft.meshyou.ui.theme.UiStyle
+import ru.ratcraft.meshyou.ui.theme.liquidGlass
 import ru.ratcraft.meshyou.ui.components.PluginWidgetViewport
 import ru.ratcraft.meshyou.plugin.fsDelete
+import ru.ratcraft.meshyou.plugin.fsEnsureDir
+import ru.ratcraft.meshyou.plugin.fsWriteBytes
 import ru.ratcraft.meshyou.plugin.joinPath
-import ru.ratcraft.meshyou.plugin.pickPluginArchive
+import ru.ratcraft.meshyou.ui.platform.rememberFilePickerLauncher
 import kotlinx.serialization.json.Json
 
 /**
@@ -76,7 +85,8 @@ import kotlinx.serialization.json.Json
  */
 @Composable
 fun PluginsScreen(modifier: Modifier = Modifier) {
-    var segment by remember { mutableStateOf(0) }
+    var catalogOpen by remember { mutableStateOf(false) }
+    var selectedEntry by remember { mutableStateOf<PluginCatalogEntry?>(null) }
     var registry by remember { mutableStateOf(PluginManager.loadRegistry()) }
     var catalog by remember { mutableStateOf<PluginCatalog?>(null) }
     var isLoading by remember { mutableStateOf(false) }
@@ -118,13 +128,41 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
             .onFailure { message = it.message ?: "Не удалось прочитать пакет" }
     }
 
-    Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SegmentButton("Установленные", segment == 0) { segment = 0 }
-            SegmentButton("Каталог", segment == 1) { segment = 1 }
+    fun installFromCatalog(entry: PluginCatalogEntry) {
+        if (entry.sha256.isBlank()) {
+            message = "В каталоге нет sha256 — установка запрещена"
+            return
         }
-        Spacer(Modifier.height(12.dp))
+        scope.launch {
+            val target = joinPath(PluginLayout.tmpDir(), "${entry.id}-${entry.version}.myp")
+            if (!fsEnsureDir(PluginLayout.tmpDir())) {
+                message = "Нет доступа к временной папке плагинов"
+                return@launch
+            }
+            catalogService.downloadPackage(entry, target)
+                .onSuccess { requestInstall(target, entry.sha256, entry) }
+                .onFailure { message = it.message }
+        }
+    }
 
+    val pickPackage = rememberFilePickerLauncher { picked ->
+        if (picked == null) {
+            message = "Файл не выбран"
+        } else {
+            val safeName = picked.name.substringAfterLast('/').ifBlank { "plugin.myp" }
+            val target = joinPath(PluginLayout.tmpDir(), safeName)
+            runCatching {
+                fsEnsureDir(PluginLayout.tmpDir())
+                if (!fsWriteBytes(target, picked.bytes)) error("не удалось записать файл")
+            }.onSuccess {
+                requestInstall(target, null)
+            }.onFailure {
+                message = "Не удалось сохранить пакет: ${it.message}"
+            }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxWidth().padding(16.dp)) {
         message?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
@@ -140,7 +178,31 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
         }
 
-        if (segment == 0) {
+        if (selectedEntry == null && !catalogOpen) {
+            PluginSectionCard("Установка из файла") {
+                Text(
+                    "Выберите скачанный пакет .myp — приложение проверит манифест и покажет права.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = { pickPackage() }) { Text("Выбрать .myp") }
+            }
+            Spacer(Modifier.height(12.dp))
+            PluginSectionCard("Каталог плагинов") {
+                Text(
+                    "Плагины, собранные сообществом. Внутри каталога можно открыть страницу плагина и скачать его.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = { catalogOpen = true }) { Text("Открыть каталог") }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Установленные",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(8.dp))
             val stringOverrides = remember(registry) { PluginRegistries.stringOverrides(registry) }
             if (stringOverrides.isNotEmpty()) {
                 Text(
@@ -201,14 +263,7 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                             "Движок плагинов не подключён в этой сборке"
                     }
                 },
-                onInstallFile = {
-                    val path = pickPluginArchive()
-                    if (path == null) {
-                        message = "Выбор файла недоступен на этой платформе или отменён"
-                    } else {
-                        requestInstall(path, null)
-                    }
-                },
+                onInstallFile = { pickPackage() },
                 onToggle = { plugin, enabled ->
                     PluginManager.setEnabled(plugin.id, enabled)
                     reload()
@@ -227,11 +282,20 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                 },
                 onPreview = { widget -> previewWidget = widget }
             )
-        } else {
-            CatalogList(
+        } else if (selectedEntry != null) {
+            val entry = selectedEntry!!
+            PluginEntryDetail(
+                entry = entry,
+                installed = registry.plugins.firstOrNull { it.id == entry.id },
+                onBack = { selectedEntry = null },
+                onInstall = { installFromCatalog(it) }
+            )
+        } else if (catalogOpen) {
+            CatalogScreen(
                 catalog = catalog,
                 installed = registry,
                 isLoading = isLoading,
+                onBack = { catalogOpen = false },
                 onRefresh = {
                     scope.launch {
                         isLoading = true
@@ -241,22 +305,8 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
                         isLoading = false
                     }
                 },
-                onInstall = { entry ->
-                    if (entry.sha256.isBlank()) {
-                        message = "В каталоге нет sha256 — установка запрещена"
-                    } else {
-                        scope.launch {
-                            val target = joinPath(PluginLayout.tmpDir(), "${entry.id}-${entry.version}.myp")
-                            if (!ru.ratcraft.meshyou.plugin.fsEnsureDir(PluginLayout.tmpDir())) {
-                                message = "Нет доступа к временной папке плагинов"
-                                return@launch
-                            }
-                            catalogService.downloadPackage(entry, target)
-                                .onSuccess { requestInstall(target, entry.sha256, entry) }
-                                .onFailure { message = it.message }
-                        }
-                    }
-                }
+                onInstall = { installFromCatalog(it) },
+                onSelect = { selectedEntry = it }
             )
         }
     }
@@ -518,7 +568,8 @@ private fun CatalogList(
     installed: PluginRegistry,
     isLoading: Boolean,
     onRefresh: () -> Unit,
-    onInstall: (PluginCatalogEntry) -> Unit
+    onInstall: (PluginCatalogEntry) -> Unit,
+    onSelect: (PluginCatalogEntry) -> Unit = {}
 ) {
     Column {
         val check = remember(catalog) {
@@ -585,7 +636,7 @@ private fun CatalogList(
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(entries, key = { it.id }) { entry ->
                 val installedPlugin = installed.plugins.firstOrNull { it.id == entry.id }
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth().clickable { onSelect(entry) }) {
                     Column(Modifier.padding(14.dp)) {
                         Text(entry.name, fontWeight = FontWeight.SemiBold)
                         entry.description?.let {
@@ -709,4 +760,142 @@ private fun PermissionsDialog(
         confirmButton = { TextButton(onClick = { onConfirm(memoryMb) }) { Text("Установить") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
+}
+
+/** Блок настроек в стиле остальных экранов: заголовок + содержимое. */
+@Composable
+private fun PluginSectionCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isGlass) Modifier.liquidGlass(shape)
+                else Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow, shape)
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@Composable
+private fun CatalogScreen(
+    catalog: PluginCatalog?,
+    installed: PluginRegistry,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onInstall: (PluginCatalogEntry) -> Unit,
+    onSelect: (PluginCatalogEntry) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Назад") }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "Каталог плагинов",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (catalog == null) {
+            Text(
+                if (isLoading) "Загрузка каталога…" else "Каталог не загружен",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = onRefresh) { Text("Повторить") }
+        } else {
+            CatalogList(
+                catalog = catalog,
+                installed = installed,
+                isLoading = isLoading,
+                onRefresh = onRefresh,
+                onInstall = onInstall,
+                onSelect = onSelect
+            )
+        }
+    }
+}
+
+@Composable
+private fun PluginEntryDetail(
+    entry: PluginCatalogEntry,
+    installed: InstalledPlugin?,
+    onBack: () -> Unit,
+    onInstall: (PluginCatalogEntry) -> Unit
+) {
+    val canInstall = installed == null || PluginManager.isUpdateAvailable(installed, entry.version)
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("Назад") }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "Плагин",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        PluginSectionCard(entry.name) {
+            Text(
+                "Версия ${entry.version}" + (entry.author?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            entry.description?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (entry.permissions.isNotEmpty()) {
+                Text(
+                    "Права: ${entry.permissions.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (entry.libraries.isNotEmpty()) {
+                Text(
+                    "Библиотеки: ${entry.libraries.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (entry.connectors.isNotEmpty()) {
+                Text(
+                    "Коннекторы: ${entry.connectors.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            entry.memoryRecommendedMb?.let {
+                Text(
+                    "Память: $it МБ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            installed?.let {
+                Text(
+                    "Установлено: версия ${it.version}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Button(onClick = { onInstall(entry) }, enabled = canInstall) {
+                Text(
+                    when {
+                        installed == null -> "Скачать и установить"
+                        canInstall -> "Обновить до ${entry.version}"
+                        else -> "Установлено"
+                    }
+                )
+            }
+        }
+    }
 }
