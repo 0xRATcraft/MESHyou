@@ -21,13 +21,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.ratcraft.meshyou.plugin.PluginAction
+import ru.ratcraft.meshyou.plugin.PluginStrings
 import ru.ratcraft.meshyou.plugin.PluginUiNode
+
+/** Строки плагина для {{key}} в текстах виджета. */
+val LocalPluginStrings = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 
 /**
  * Рендер декларативного дерева плагина M3-компонентами (§8.1).
@@ -52,7 +57,11 @@ private fun RenderNode(node: PluginUiNode, onAction: (PluginAction) -> Unit) {
         is PluginUiNode.Card -> Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 node.title?.let {
-                    Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        PluginStrings.resolve(it, LocalPluginStrings.current),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 node.children.forEach { RenderNode(it, onAction) }
             }
@@ -77,7 +86,7 @@ private fun RenderNode(node: PluginUiNode, onAction: (PluginAction) -> Unit) {
         }
 
         is PluginUiNode.TextNode -> Text(
-            text = node.value,
+            text = PluginStrings.resolve(node.value, LocalPluginStrings.current),
             style = when (node.style) {
                 "title" -> MaterialTheme.typography.titleMedium
                 "caption" -> MaterialTheme.typography.labelSmall
@@ -102,7 +111,7 @@ private fun RenderNode(node: PluginUiNode, onAction: (PluginAction) -> Unit) {
         )
 
         is PluginUiNode.Button -> TextButton(onClick = { node.action?.let(onAction) }) {
-            Text(node.label)
+            Text(PluginStrings.resolve(node.label, LocalPluginStrings.current))
         }
 
         is PluginUiNode.Spacer -> Spacer(Modifier.height(node.heightDp.dp))

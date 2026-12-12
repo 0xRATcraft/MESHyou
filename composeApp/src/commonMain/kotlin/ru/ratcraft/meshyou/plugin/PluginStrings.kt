@@ -40,4 +40,20 @@ object PluginStrings {
         }
         return Overrides(collected, modifiedBy)
     }
+
+    /**
+     * Подставляет надписи плагина в текст виджета: `{{key}}` заменяется на
+     * значение, а строка, целиком совпадающая с ключом, — на его значение.
+     * Неизвестные ключи остаются как есть, чтобы виджет не терял текст.
+     */
+    fun resolve(text: String, values: Map<String, String>): String {
+        if (values.isEmpty() || text.isEmpty()) return text
+        values[text]?.let { return it }
+        if (!text.contains("{{")) return text
+        var result = text
+        values.forEach { (key, value) ->
+            result = result.replace("{{$key}}", value)
+        }
+        return result
+    }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,8 @@ import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
 import ru.ratcraft.meshyou.plugin.PluginSettingsStore
 import ru.ratcraft.meshyou.plugin.PluginUiParser
 import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
+import ru.ratcraft.meshyou.plugin.PluginStrings
+import ru.ratcraft.meshyou.ui.components.LocalPluginStrings
 import ru.ratcraft.meshyou.ui.components.PluginWidgetViewport
 import ru.ratcraft.meshyou.plugin.fsDelete
 import ru.ratcraft.meshyou.plugin.joinPath
@@ -256,7 +259,10 @@ private fun PluginPreviewDialog(widget: PluginWidgetEntry, onDismiss: () -> Unit
                             runCatching { PluginUiParser.parse(Json.parseToJsonElement(result.json)) }
                                 .getOrDefault(ru.ratcraft.meshyou.plugin.PluginUiNode.Unknown("json"))
                         }
-                        PluginWidgetViewport(node)
+                        val strings = remember { PluginStrings.load().values }
+                        CompositionLocalProvider(LocalPluginStrings provides strings) {
+                            PluginWidgetViewport(node)
+                        }
                     }
                     is PluginCallResult.Failure -> Text("Ошибка плагина: ${result.message}")
                     PluginCallResult.EngineUnavailable -> Text(
