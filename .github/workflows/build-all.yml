@@ -309,7 +309,83 @@ jobs:
           DMG=$(find composeApp/build/compose/binaries/main/dmg -name '*.dmg' | head -n1 || true)
           if [ -z "$DMG" ]; then echo '::error::DMG not produced'; exit 1; fi
           cp "$DMG" "out/MESHyou-${VERSION}-macos.dmg"
-          cd out && shasum -a 256 MESHyou-${VERSION}-macos.dmg > MESHyou-${VERSION}-macos.dmg.sha256
+
+      - name: Prepare macOS signing certificate
+        env:
+          CERT_B64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          if [ -z "${CERT_B64:-}" ]; then
+            echo "SIGN_MACOS=0" >> "$GITHUB_ENV"
+            echo "No MACOS_CERT_P12_BASE64 secret: shipping unsigned DMG"
+            exit 0
+          fi
+          printf '%s' "$CERT_B64" | base64 -d > "$RUNNER_TEMP/macos-cert.p12"
+          KC_PASS=$(openssl rand -hex 16)
+          security create-keychain -p "$KC_PASS" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+          security unlock-keychain -p "$KC_PASS" build.keychain
+          security list-keychains -d user -s build.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s build.keychain
+          security import "$RUNNER_TEMP/macos-cert.p12" -k build.keychain \
+            -P "${CERT_PASSWORD:-}" -A -T /usr/bin/codesign || {
+              echo "::error::Не удалось импортировать .p12 — проверьте MACOS_CERT_PASSWORD"
+              exit 1
+            }
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" build.keychain >/dev/null
+          IDENTITY=$(security find-identity -v -p codesigning build.keychain |
+            grep -E '^\s+[0-9]+\)' | head -n1 | sed -E 's/.*"(.*)"/\1/')
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::В .p12 нет сертификата Code Signing"
+            exit 1
+          fi
+          {
+            echo "SIGN_MACOS=1"
+            echo "MACOS_SIGN_IDENTITY=$IDENTITY"
+          } >> "$GITHUB_ENV"
+          security find-certificate -c "$IDENTITY" -p build.keychain > "$RUNNER_TEMP/macos-cert.pem" || true
+          sudo security add-trusted-cert -d -r trustRoot \
+            -k /Library/Keychains/System.keychain "$RUNNER_TEMP/macos-cert.pem" \
+            || echo "::warning::Не удалось добавить сертификат в доверенные (подпись всё равно будет создана)"
+          echo "Signing identity: $IDENTITY"
+
+      - name: Sign DMG
+        if: env.SIGN_MACOS == '1'
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          DMG="out/MESHyou-${VERSION}-macos.dmg"
+          rm -f rw.dmg
+          hdiutil convert "$DMG" -format UDRW -o rw.dmg >/dev/null
+          MNT=$(mktemp -d)
+          hdiutil attach rw.dmg -mountpoint "$MNT" -nobrowse -quiet
+          APP=$(find "$MNT" -maxdepth 1 -name '*.app' | head -n1)
+          if [ -z "$APP" ]; then
+            hdiutil detach "$MNT" -quiet || true
+            echo "::error::.app не найден внутри DMG"
+            exit 1
+          fi
+          codesign --force --deep --options runtime --timestamp=none \
+            --sign "$MACOS_SIGN_IDENTITY" "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          hdiutil detach "$MNT" -quiet
+          hdiutil convert rw.dmg -format UDZO -o "$DMG"
+          rm -f rw.dmg "$DMG.sha256"
+          cd out && shasum -a 256 "MESHyou-${VERSION}-macos.dmg" > "MESHyou-${VERSION}-macos.dmg.sha256"
+
+      - name: Verify macOS signature
+        if: env.SIGN_MACOS == '1'
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          DMG="out/MESHyou-${VERSION}-macos.dmg"
+          hdiutil convert "$DMG" -format UDRO -o verify.dmg >/dev/null
+          MNT=$(mktemp -d)
+          hdiutil attach verify.dmg -mountpoint "$MNT" -nobrowse -quiet
+          APP=$(find "$MNT" -maxdepth 1 -name '*.app' | head -n1)
+          codesign -dv --verbose=4 "$APP" 2>&1 | sed -n '1,12p'
+          spctl -a -vv "$APP" 2>&1 || echo "::warning::Gatekeeper отклонит самоподписанный .app — это ожидаемо"
+          hdiutil detach "$MNT" -quiet
+          rm -f verify.dmg
 
       - uses: actions/upload-artifact@v4
         with:

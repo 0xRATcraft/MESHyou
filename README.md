@@ -164,10 +164,12 @@ git push origin v2.10.3
 | Android | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | release APK (v1/v2/v3) |
 | Windows | `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD` | MSI и EXE (Authenticode, SHA-256 + timestamp) |
 | Linux | `LINUX_GPG_PRIVATE_KEY_BASE64`, `LINUX_GPG_PASSPHRASE` | `.deb` и `.AppImage` — открепленные `.asc`, плюс `SHA256SUMS.txt.asc` |
+| macOS | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD` (опционально) | `.app` внутри DMG (`codesign --deep --options runtime`) |
 
-Windows-сертификат может быть самоподписанным: подпись валидна и подтверждает
-целостность файла, но SmartScreen всё равно покажет «неизвестный издатель» —
-для его устранения нужен платный доверенный сертификат.
+Windows- и macOS-сертификаты могут быть самоподписанными: подпись подтверждает
+целостность и издателя, но SmartScreen и Gatekeeper всё равно покажут
+предупреждение — для его устранения нужны платные доверенный сертификат
+(Windows) и нотаризация Apple Developer Program (macOS).
 
 Генерация ключей (Windows, PowerShell, JDK 17):
 
