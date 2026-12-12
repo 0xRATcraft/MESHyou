@@ -104,6 +104,16 @@ fun PluginsScreen(modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
         }
 
+        if (!ru.ratcraft.meshyou.plugin.isPluginEngineAvailable()) {
+            Text(
+                "Движок плагинов (QuickJS) не подключён в этой сборке: пакеты устанавливаются, " +
+                    "но JS-код пока не исполняется.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
         if (segment == 0) {
             InstalledList(
                 plugins = registry.plugins,
