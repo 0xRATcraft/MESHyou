@@ -102,7 +102,9 @@ object MarkScale {
     fun isInRange(value: Int, scale: GradeScale): Boolean = when (scale) {
         GradeScale.FIVE -> value in FIVE_RANGE
         GradeScale.TEN -> value in TEN_RANGE
-        GradeScale.UNKNOWN -> value > 0
+        // Без явной шкалы оценкой считаем только 1..10: всё, что больше, —
+        // баллы за работу, проценты или вес, а не отметка в дневнике.
+        GradeScale.UNKNOWN -> value in 1..10
     }
 
     private fun looksNumeric(raw: String): Boolean = raw.any { it.isDigit() }

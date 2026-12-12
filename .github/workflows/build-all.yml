@@ -138,6 +138,15 @@ jobs:
         working-directory: iosApp
         run: xcodegen generate
 
+      - name: Resolve app version
+        id: appver
+        run: |
+          VERSION=$(grep -E 'versionName\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          CODE=$(grep -E 'versionCode\s*=' composeApp/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "iOS version: $VERSION ($CODE)"
+
       - name: Archive unsigned iOS App
         working-directory: iosApp
         run: |
@@ -148,6 +157,8 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -archivePath "$PWD/build/MeshExpressive.xcarchive" \
+            MARKETING_VERSION="${{ steps.appver.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.appver.outputs.code }}" \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
@@ -502,7 +513,25 @@ jobs:
             exit 0
           fi
           mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
-          printf '%s' "$GPG_KEY_B64" | base64 -d | gpg --batch --import
+          KEY_FILE=$(mktemp)
+          if printf '%s' "$GPG_KEY_B64" | grep -q -- '-----BEGIN PGP'; then
+            # Секрет уже содержит armored-ключ, а не base64
+            printf '%s\n' "$GPG_KEY_B64" > "$KEY_FILE"
+          else
+            # Убираем пробелы/переводы строк, которые добавляет копирование секрета
+            printf '%s' "$GPG_KEY_B64" | tr -d ' \t\r\n' | base64 -d > "$KEY_FILE" 2>/dev/null || {
+              echo "::error::LINUX_GPG_PRIVATE_KEY_BASE64 не является корректным base64 (или armored PGP) — перепроверьте секрет"
+              rm -f "$KEY_FILE"
+              exit 1
+            }
+          fi
+          if ! gpg --batch --import "$KEY_FILE" 2>&1 | tee /tmp/gpg-import.log; then
+            cat /tmp/gpg-import.log
+            echo "::error::gpg не смог импортировать ключ: проверьте, что секрет содержит приватный GPG-ключ"
+            rm -f "$KEY_FILE"
+            exit 1
+          fi
+          rm -f "$KEY_FILE"
           KEY_ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/ {print $5; exit}')
           if [ -z "$KEY_ID" ]; then
             echo "::error::GPG key import failed"

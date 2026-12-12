@@ -603,8 +603,20 @@ object GosuslugiMapper {
             val subjPeriodItems = periodItemsBySubject[subject].orEmpty()
             val subjYear = yearBySubject[subject]
 
+            // Пятибалльный предмет: почти все выставленные отметки в диапазоне 2..5.
+            val countedValues = subjMarks.map { it.value }.filter { it in 1..10 }
+            val fivePointish = countedValues.isNotEmpty() &&
+                countedValues.count { it in 2..5 } * 10 >= countedValues.size * 6
+            val maxAcceptable = if (fivePointish) 5.0 else 10.0
+
+            // EPGU отдаёт в статистике total (сумму баллов) и fivepoint_total (среднее).
+            // Сумму за среднее не берём: 14.20 в карточке предмета — как раз такой случай.
+            val serverStat = statBySubject[subject]?.takeIf { it in 1.0..maxAcceptable }
             val computedAvg = MarkScale.average(subjMarks, weighted = true).value
-            val avg = if (computedAvg > 0.0) computedAvg else (statBySubject[subject] ?: 0.0)
+                .takeIf { it > 0.0 }
+                ?.let { if (fivePointish) it.coerceAtMost(5.0) else it }
+                ?: 0.0
+            val avg = if (computedAvg > 0.0) computedAvg else (serverStat ?: 0.0)
 
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
                 val start = extractDate(p.periodStartDate)
@@ -650,8 +662,8 @@ object GosuslugiMapper {
                 subject = subject,
                 subjectId = subjMarks.firstOrNull()?.subjectId ?: 0L,
                 averageMark = avg,
-                // fivepoint_total/total from the statistics endpoint: a server value.
-                serverAverage = statBySubject[subject]?.takeIf { it > 0.0 },
+                // fivepoint_total/total из статистики: принимаем только правдоподобное среднее.
+                serverAverage = serverStat,
                 finalMark = finalMark,
                 marks = subjMarks,
                 periods = periods,
