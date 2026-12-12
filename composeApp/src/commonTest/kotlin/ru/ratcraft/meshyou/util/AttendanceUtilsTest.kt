@@ -2,8 +2,11 @@ package ru.ratcraft.meshyou.util
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import ru.ratcraft.meshyou.data.model.LessonScheduleItem
 import ru.ratcraft.meshyou.data.model.SchoolVisitRecord
+import ru.ratcraft.meshyou.data.remote.AttendanceLessonItemDTO
 
 class AttendanceUtilsTest {
 
@@ -51,5 +54,84 @@ class AttendanceUtilsTest {
     @Test
     fun emptyInputProducesEmptyMap() {
         assertTrue(groupVisitsByDate(emptyList()).isEmpty())
+    }
+
+    private fun lesson(
+        id: String,
+        subject: String,
+        startTime: String,
+        subjectId: Long = 10L
+    ) = LessonScheduleItem(
+        id = id,
+        subject = subject,
+        subjectId = subjectId,
+        startTime = startTime,
+        endTime = "09:15"
+    )
+
+    @Test
+    fun absenceOnLastOfTwoIdenticalSubjectsDoesNotDuplicateToFirstLesson() {
+        val first = lesson(id = "1001", subject = "Математика", startTime = "08:30")
+        val second = lesson(id = "1002", subject = "Математика", startTime = "13:00")
+        val dayLessons = listOf(first, second)
+        val missed = listOf(
+            AttendanceLessonItemDTO(
+                scheduleItemId = 1002L,
+                subjectName = "Математика",
+                beginTime = "13:00"
+            )
+        )
+
+        assertNull(matchMissedLessonForScheduleItem(first, missed, dayLessons))
+        assertEquals(missed.first(), matchMissedLessonForScheduleItem(second, missed, dayLessons))
+    }
+
+    @Test
+    fun matchesByBeginTimeWithSecondsWhenScheduleItemIdIsAbsent() {
+        val first = lesson(id = "ev_1", subject = "Русский язык", startTime = "08:30")
+        val second = lesson(id = "ev_2", subject = "Русский язык", startTime = "12:15")
+        val dayLessons = listOf(first, second)
+        val missed = listOf(
+            AttendanceLessonItemDTO(
+                scheduleItemId = null,
+                subjectName = "Русский язык",
+                beginTime = "12:15:00"
+            )
+        )
+
+        assertNull(matchMissedLessonForScheduleItem(first, missed, dayLessons))
+        assertEquals(missed.first(), matchMissedLessonForScheduleItem(second, missed, dayLessons))
+    }
+
+    @Test
+    fun subjectOnlyFallbackDoesNotMatchWhenSubjectAppearsTwiceOnSameDay() {
+        val first = lesson(id = "1001", subject = "Физика", startTime = "09:25")
+        val second = lesson(id = "1002", subject = "Физика", startTime = "10:25")
+        val dayLessons = listOf(first, second)
+        val missed = listOf(
+            AttendanceLessonItemDTO(
+                scheduleItemId = null,
+                subjectName = "Физика",
+                beginTime = null
+            )
+        )
+
+        assertNull(matchMissedLessonForScheduleItem(first, missed, dayLessons))
+        assertNull(matchMissedLessonForScheduleItem(second, missed, dayLessons))
+    }
+
+    @Test
+    fun subjectOnlyFallbackMatchesWhenSubjectAppearsOnceOnSameDay() {
+        val onlyLesson = lesson(id = "1001", subject = "История", startTime = "11:20")
+        val dayLessons = listOf(onlyLesson)
+        val missed = listOf(
+            AttendanceLessonItemDTO(
+                scheduleItemId = null,
+                subjectName = "История",
+                beginTime = null
+            )
+        )
+
+        assertEquals(missed.first(), matchMissedLessonForScheduleItem(onlyLesson, missed, dayLessons))
     }
 }

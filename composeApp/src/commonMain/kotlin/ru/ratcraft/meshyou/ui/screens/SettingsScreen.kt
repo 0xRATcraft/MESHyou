@@ -91,6 +91,7 @@ fun SettingsScreen(
     val gamification by viewModel.gamificationProfile.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
+    val visualStyle by viewModel.visualStyle.collectAsState()
     val isAmoledDark by viewModel.isAmoledDark.collectAsState()
     val studyPeriodMode by viewModel.studyPeriodMode.collectAsState()
     val startTab by viewModel.startTab.collectAsState()
@@ -524,6 +525,28 @@ fun SettingsScreen(
                         showCheckmark = true,
                         scrollable = false
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Стиль интерфейса", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Можно переключить в любой момент",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val visualStyleOptions = remember {
+                        listOf(
+                            ru.ratcraft.meshyou.ui.theme.VISUAL_STYLE_CLASSIC to "Обычный",
+                            ru.ratcraft.meshyou.ui.theme.VISUAL_STYLE_MONOCHROME to "Как в видео"
+                        )
+                    }
+                    val selectedVisualStyle = visualStyleOptions.find { it.first == visualStyle } ?: visualStyleOptions.first()
+                    ru.ratcraft.meshyou.ui.components.M3ConnectedButtonGroup(
+                        items = visualStyleOptions,
+                        selectedItem = selectedVisualStyle,
+                        onItemSelected = { viewModel.setVisualStyle(it.first) },
+                        label = { it.second },
+                        showCheckmark = true,
+                        scrollable = false
+                    )
                 }
                 ExpressiveSegmentedCard(index = 1, count = 8) {
                     SettingsToggleRow(
@@ -602,12 +625,23 @@ fun SettingsScreen(
                     val currentFont = remember(appFontId) {
                         ru.ratcraft.meshyou.ui.theme.findFontOption(appFontId)
                     }
+                    val sfProHeadings by ru.ratcraft.meshyou.ui.theme.AppFontPreferences.sfProHeadings.collectAsState()
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SettingsActionRow(
                             icon = Icons.Rounded.TextFields,
                             title = "Шрифт приложения",
                             subtitle = "${currentFont.displayName} · ${currentFont.subtitle}",
                             onClick = { showAppFontDialog = true }
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Title,
+                            title = "SF Pro для заголовков",
+                            subtitle = "Использовать SF Pro для заголовков поверх основного шрифта",
+                            isChecked = sfProHeadings,
+                            onCheckedChange = { enabled ->
+                                ru.ratcraft.meshyou.ui.theme.AppFontPreferences.setSfProHeadings(enabled)
+                            }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

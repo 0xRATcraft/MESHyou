@@ -27,11 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -82,7 +84,7 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                     val result = aiRepository.completeStreaming(
                         endpoint = endpoint,
                         userPrompt = extractedPrompt,
-                        systemPrompt = "Ты помогаешь ученику решить задания ЦДЗ. Дай чёткие, структурированные ответы по номерам заданий, чтобы их можно было сразу отметить на странице.",
+                        systemPrompt = "Ты помогаешь ученику решить задания ЦДЗ. Дай чёткие, структурированные ответы по номерам заданий, чтобы их можно было сразу отметить на странице. Пиши обычным читаемым текстом без Markdown-разметки (не используй #, **, __, ``` и символы $).",
                     ) { delta ->
                         aiResponseText += delta
                     }
@@ -108,9 +110,14 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
         val epguToken = viewModel.sessionManager.epguAccessToken?.trim().orEmpty()
         val epguUser = viewModel.sessionManager.epguUserId?.trim().orEmpty()
 
-        Dialog(
-            onDismissRequest = { viewModel.closeTestExecution() },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
             PlatformBackHandler {
                 viewModel.closeTestExecution()
@@ -149,7 +156,13 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 if (aiEndpoint != null) {
                                     ExpressiveIconButton(
                                         tooltipText = "Решить с ИИ",
-                                        onClick = { controller.extractAiTasksForSolve() }
+                                        onClick = {
+                                            if ((aiResponseText.isNotBlank() || aiErrorText != null) && !aiStreaming) {
+                                                aiSheetVisible = true
+                                                return@ExpressiveIconButton
+                                            }
+                                            controller.extractAiTasksForSolve()
+                                        }
                                     ) {
                                         Icon(Icons.Rounded.Bolt, contentDescription = "Решить с ИИ")
                                     }
@@ -248,6 +261,9 @@ fun TestExecutionWebViewDialog(viewModel: MeshMainViewModel) {
                                 clipboardManager.setText(AnnotatedString(aiResponseText))
                                 showToast("Ответ ИИ скопирован")
                             },
+                            onRetry = {
+                                controller.extractAiTasksForSolve()
+                            },
                             onDismiss = {
                                 aiJob?.cancel()
                                 aiStreaming = false
@@ -268,6 +284,7 @@ private fun WebViewAiSolveBottomSheet(
     responseText: String,
     errorText: String?,
     onCopyResponse: () -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     PlatformBackHandler(onBack = onDismiss)
@@ -369,11 +386,16 @@ private fun WebViewAiSolveBottomSheet(
                         .heightIn(min = 120.dp, max = 300.dp)
                 ) {
                     val scroll = rememberScrollState()
+                    val formattedResponse = remember(responseText, streaming) {
+                        if (responseText.isBlank()) {
+                            AnnotatedString(if (streaming) "ИИ анализирует задания..." else "Ответ пока пуст")
+                        } else {
+                            formatAiResponseText(responseText)
+                        }
+                    }
                     SelectionContainer {
                         Text(
-                            text = responseText.ifBlank {
-                                if (streaming) "ИИ анализирует задания..." else "Ответ пока пуст"
-                            },
+                            text = formattedResponse,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
@@ -384,13 +406,26 @@ private fun WebViewAiSolveBottomSheet(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Закрыть")
+                    }
+                    OutlinedButton(
+                        onClick = onRetry,
+                        enabled = !streaming,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Повторить")
                     }
                     Button(
                         onClick = onCopyResponse,
@@ -400,10 +435,10 @@ private fun WebViewAiSolveBottomSheet(
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Скопировать")
+                        Spacer(Modifier.width(4.dp))
+                        Text("Копировать")
                     }
                 }
             }
@@ -448,5 +483,79 @@ fun AiCopyTasksIconPreview() {
         Surface(modifier = Modifier.padding(16.dp)) {
             AiCopyTasksIcon()
         }
+    }
+}
+
+private fun formatAiResponseText(raw: String): AnnotatedString {
+    val cleaned = raw
+        .replace(Regex("```[a-zA-Z0-9_-]*\\r?\\n?"), "")
+        .replace("```", "")
+        .replace(Regex("\\$\\$([^$]+)\\$\\$")) { it.groupValues[1].trim() }
+        .replace(Regex("(?<!\\\\)\\$([^$\\n]+)\\$")) { it.groupValues[1].trim() }
+        .trim()
+
+    val lines = cleaned.lines()
+    return buildAnnotatedString {
+        lines.forEachIndexed { lineIdx, rawLine ->
+            val trimmedStart = rawLine.trimStart()
+            val headingMatch = Regex("^(#{1,6})\\s+(.+)$").find(trimmedStart)
+            if (headingMatch != null) {
+                val headingText = headingMatch.groupValues[2].trim()
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                appendInlineMarkdown(headingText)
+                pop()
+            } else {
+                val normalizedLine = when {
+                    trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") -> {
+                        val indent = rawLine.length - trimmedStart.length
+                        " ".repeat(indent) + "• " + trimmedStart.drop(2)
+                    }
+                    else -> rawLine
+                }
+                appendInlineMarkdown(normalizedLine)
+            }
+            if (lineIdx < lines.lastIndex) {
+                append('\n')
+            }
+        }
+    }
+}
+
+private val INLINE_MD_TOKEN_REGEX = Regex("(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|`[^`\\n]+`|\\*[^*\\n]+\\*)")
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+    var cursor = 0
+    for (match in INLINE_MD_TOKEN_REGEX.findAll(text)) {
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        val token = match.value
+        when {
+            token.startsWith("**") && token.endsWith("**") && token.length > 4 -> {
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                append(token.substring(2, token.length - 2))
+                pop()
+            }
+            token.startsWith("__") && token.endsWith("__") && token.length > 4 -> {
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                append(token.substring(2, token.length - 2))
+                pop()
+            }
+            token.startsWith("`") && token.endsWith("`") && token.length > 2 -> {
+                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                append(token.substring(1, token.length - 1))
+                pop()
+            }
+            token.startsWith("*") && token.endsWith("*") && token.length > 2 -> {
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                append(token.substring(1, token.length - 1))
+                pop()
+            }
+            else -> append(token)
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
     }
 }

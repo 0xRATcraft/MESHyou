@@ -129,23 +129,36 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
 
     if (selectedLesson != null) {
         val lesson = selectedLesson!!
+        val isGlassSheet = LocalBlurredWallpaper.current.bitmap != null
         PlatformModalBottomSheet(
             onDismissRequest = { viewModel.closeLessonDetails() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
             shape = ExpressiveBottomSheetShape,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
-            dragHandle = {
-                BottomSheetDefaults.DragHandle(
-                    width = 32.dp,
-                    height = 4.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                )
+            containerColor = if (isGlassSheet) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f),
+            dragHandle = if (isGlassSheet) null else {
+                {
+                    BottomSheetDefaults.DragHandle(
+                        width = 32.dp,
+                        height = 4.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                    )
+                }
             }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (isGlassSheet) {
+                            Modifier
+                                .cardBackdropBlur(ExpressiveBottomSheetShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.36f))
+                                .padding(top = 18.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
@@ -300,16 +313,44 @@ fun LessonDetailBottomSheet(viewModel: MeshMainViewModel) {
                             }
                         }
 
+                        val isElectronic = lesson.isElectronicLesson && !lesson.isCanceled
                         val hasTime = lesson.startTime.isNotBlank() && lesson.endTime.isNotBlank()
-                        val hasRoom = lesson.room.isNotBlank()
+                        val hasRoom = lesson.room.isNotBlank() && !(isElectronic && lesson.room == "Кабинет")
                         val hasTeacher = lesson.teacherName.isNotBlank() && lesson.teacherName != "Учитель"
                         val isControlWork = lesson.isControlWork ||
                             lesson.lessonFormName?.contains("Контрольн", ignoreCase = true) == true
                         val isReplaced = lesson.isReplaced && !lesson.isCanceled
                         val pairParts = lesson.mergedLessons?.takeIf { it.size > 1 }
-                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced || pairParts != null) {
+                        if (hasTime || hasRoom || hasTeacher || isControlWork || isReplaced || isElectronic || pairParts != null) {
                             Spacer(modifier = Modifier.height(12.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isElectronic) {
+                                    item {
+                                        Surface(
+                                            shape = PillShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Computer,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                Text(
+                                                    text = "Электронный урок",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 if (pairParts != null) {
                                     item {
                                         val breakdown = pairParts.joinToString(" + ") { "${it.startTime}–${it.endTime}" }
@@ -1052,7 +1093,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
 
         val rawVal = detailedMark?.value ?: lesson.rawMark
         val displayVal = when {
-            isPoint && isExpired -> if (lesson.mark != null && lesson.mark in 2..5) "${lesson.mark}" else "2"
+            isPoint && isExpired -> if ((lesson.mark ?: 0) > 0) "${lesson.mark}" else "2"
             !rawVal.isNullOrBlank() -> rawVal
             isPoint -> if (lesson.mark != null) "${lesson.mark}." else "•"
             lesson.mark != null -> "${lesson.mark}"
@@ -1060,7 +1101,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
         }
 
         val myMarkNumeric = when {
-            isPoint && isExpired -> if (lesson.mark != null && lesson.mark in 2..5) lesson.mark else 2
+            isPoint && isExpired -> if ((lesson.mark ?: 0) > 0) lesson.mark else 2
             else -> lesson.mark ?: displayVal.removeSuffix(".").toIntOrNull()
         }
 
@@ -1679,8 +1720,9 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                     if (serverDistributions.isNotEmpty() || ranks.isEmpty()) emptyList()
                     else {
                         val counts = ranks.mapNotNull { r ->
-                            val m = if (r.lessonMark in 2..5) r.lessonMark else kotlin.math.round(r.averageMark).toInt()
-                            if (m in 2..5) m else null
+                            // Only real per-student marks for this work. The old fallback rounded the
+                            // student's average mark and presented it as a lesson mark (invented data).
+                            if (r.lessonMark in 2..5) r.lessonMark else null
                         }.groupingBy { it }.eachCount()
                         val total = counts.values.sum().coerceAtLeast(1)
                         counts.entries.sortedByDescending { it.key }.map { (markVal, cnt) ->
@@ -1761,7 +1803,11 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                             val markVal = dist.markValue?.five ?: 0
                             val count = dist.numberOfStudents ?: 0
                             val pct = (dist.percentageOfStudents ?: 0).toFloat()
-                            val isMyGrade = myMarkNumeric != null && myMarkNumeric == markVal
+                            // `five` is the server's five-point conversion; `origin` is the mark as given.
+                            val originLabel = dist.markValue?.origin?.trim()?.takeIf { it.isNotEmpty() }
+                            val isMyGrade = myMarkNumeric != null && (
+                                if (originLabel != null) originLabel == myMarkNumeric.toString() else myMarkNumeric == markVal
+                                )
 
                             val (gradeBg, gradeFg) = when (markVal) {
                                 5 -> (if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight) to (if (isDark) ScoreGreenDark else ScoreGreenLight)
@@ -1793,7 +1839,7 @@ fun MarkDetailBottomSheet(viewModel: MeshMainViewModel) {
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Text(
-                                                        text = "$markVal",
+                                                        text = originLabel ?: "$markVal",
                                                         style = MaterialTheme.typography.labelLarge,
                                                         fontWeight = FontWeight.Bold,
                                                         color = gradeFg

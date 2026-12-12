@@ -18,6 +18,7 @@ import ru.ratcraft.meshyou.data.model.HomeworkItem
 import ru.ratcraft.meshyou.data.model.LessonMaterialItem
 import ru.ratcraft.meshyou.data.model.LessonScheduleItem
 import ru.ratcraft.meshyou.data.model.MarkItem
+import ru.ratcraft.meshyou.data.model.MarkScale
 import ru.ratcraft.meshyou.data.model.MissedLessonItem
 import ru.ratcraft.meshyou.data.model.PeriodScheduleItemDTO
 import ru.ratcraft.meshyou.data.model.PortfolioAchievementItem
@@ -602,12 +603,7 @@ object GosuslugiMapper {
             val subjPeriodItems = periodItemsBySubject[subject].orEmpty()
             val subjYear = yearBySubject[subject]
 
-            val validForAvg = subjMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            val computedAvg = if (validForAvg.isNotEmpty()) {
-                val totalW = validForAvg.sumOf { it.weight }
-                if (totalW > 0.0) validForAvg.sumOf { it.effectiveValue * it.weight } / totalW
-                else validForAvg.map { it.effectiveValue }.average()
-            } else 0.0
+            val computedAvg = MarkScale.average(subjMarks, weighted = true).value
             val avg = if (computedAvg > 0.0) computedAvg else (statBySubject[subject] ?: 0.0)
 
             val periods = subjPeriodItems.sortedBy { it.periodNum ?: 0 }.map { p ->
@@ -624,11 +620,9 @@ object GosuslugiMapper {
                         dateMatches
                     }
                 }
-                val pValid = pMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                val pAvg = if (pValid.isNotEmpty()) {
-                    val w = pValid.sumOf { it.weight }
-                    if (w > 0.0) pValid.sumOf { it.effectiveValue * it.weight } / w
-                    else pValid.map { it.effectiveValue }.average()
+                val pLocal = MarkScale.average(pMarks, weighted = true)
+                val pAvg = if (pLocal.hasValue) {
+                    pLocal.value
                 } else {
                     p.recentPlan?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
                 }
@@ -656,6 +650,8 @@ object GosuslugiMapper {
                 subject = subject,
                 subjectId = subjMarks.firstOrNull()?.subjectId ?: 0L,
                 averageMark = avg,
+                // fivepoint_total/total from the statistics endpoint: a server value.
+                serverAverage = statBySubject[subject]?.takeIf { it > 0.0 },
                 finalMark = finalMark,
                 marks = subjMarks,
                 periods = periods,

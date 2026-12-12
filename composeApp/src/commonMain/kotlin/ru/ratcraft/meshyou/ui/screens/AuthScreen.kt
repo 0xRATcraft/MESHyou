@@ -68,6 +68,12 @@ fun AuthScreen(
     var showRegionPicker by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.resetOAuthState()
+        }
+    }
+
     LaunchedEffect(pendingAuthQrLogin, selectedRegion.supportsQrLogin) {
         if (pendingAuthQrLogin) {
             if (selectedRegion.supportsQrLogin) {
@@ -167,9 +173,11 @@ fun AuthScreen(
                             url = authWebViewUrl,
                             isLoading = isOAuthLoading,
                             error = oAuthError,
-                            onDeepLinkCaptured = { uri ->
-                                screenState = AuthScreenState.OAUTH_WAITING
-                                viewModel.handleAuthDeepLink(uri, onSuccess = onAuthSuccess)
+                            onDeepLinkCaptured = capture@{ uri ->
+                                if (screenState != AuthScreenState.WEBVIEW_LOGIN) return@capture true
+                                val accepted = viewModel.handleAuthDeepLink(uri, onSuccess = onAuthSuccess)
+                                if (accepted) screenState = AuthScreenState.OAUTH_WAITING
+                                accepted
                             },
                             onRetry = { viewModel.prepareAuthWebViewUrl(useEsia = lastUseEsia) },
                             onOpenExternalBrowser = {
@@ -1091,7 +1099,7 @@ private fun InAppAuthWebView(
     url: String?,
     isLoading: Boolean,
     error: String?,
-    onDeepLinkCaptured: (String) -> Unit,
+    onDeepLinkCaptured: (String) -> Boolean,
     onRetry: () -> Unit,
     onOpenExternalBrowser: () -> Unit
 ) {
@@ -1154,7 +1162,11 @@ private fun InAppAuthWebView(
             else -> {
                 PlatformAuthWebView(
                     url = url,
-                    onDeepLinkCaptured = onDeepLinkCaptured,
+                    onDeepLinkCaptured = { uri ->
+                        if (!onDeepLinkCaptured(uri)) {
+                            webViewError = "Ссылка возврата не совпадает с текущей попыткой входа."
+                        }
+                    },
                     onError = { webViewError = it },
                     onOpenExternalBrowser = onOpenExternalBrowser
                 )

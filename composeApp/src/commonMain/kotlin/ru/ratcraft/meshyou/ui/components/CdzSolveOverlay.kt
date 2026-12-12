@@ -1,6 +1,8 @@
 package ru.ratcraft.meshyou.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -11,8 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import ru.ratcraft.meshyou.feature.cdz.CdzNativeScreen
 import ru.ratcraft.meshyou.feature.cdz.CdzSolveViewModel
 import ru.ratcraft.meshyou.ui.platform.openExternalUrl
@@ -43,23 +43,22 @@ fun CdzSolveOverlay(viewModel: MeshMainViewModel) {
         onDispose { solveViewModel.cancelAutoFinish() }
     }
 
-    Dialog(
-        onDismissRequest = { viewModel.closeCdzSolve() },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-        ),
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .background(
+                if (hasWallpaper) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.background.copy(alpha = 1f)
+                }
+            ),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    if (hasWallpaper) {
-                        Color.Transparent
-                    } else {
-                        MaterialTheme.colorScheme.background.copy(alpha = 1f)
-                    }
-                ),
-        ) {
             if (hasWallpaper) {
                 WallpaperBackground(
                     wallpaperPath = wallpaperPath,
@@ -84,5 +83,4 @@ fun CdzSolveOverlay(viewModel: MeshMainViewModel) {
                 },
             )
         }
-    }
 }

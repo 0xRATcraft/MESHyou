@@ -37,7 +37,7 @@ actual fun openExternalUrl(url: String) {
         val cmd = when {
             os.contains("linux") -> listOf("xdg-open", url)
             os.contains("mac") -> listOf("open", url)
-            else -> listOf("cmd", "/c", "start", url)
+            else -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
         }
         ProcessBuilder(cmd).start()
     } catch (_: Exception) {}

@@ -37,9 +37,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ratcraft.meshyou.data.model.MarkItem
+import ru.ratcraft.meshyou.data.model.AverageSource
+import ru.ratcraft.meshyou.data.model.MarkScale
 import ru.ratcraft.meshyou.data.model.StudyPeriodOption
 import ru.ratcraft.meshyou.data.model.SubjectPeriodInfo
 import ru.ratcraft.meshyou.data.model.SubjectSummary
+import ru.ratcraft.meshyou.util.MarkHistoryOrdering
 import ru.ratcraft.meshyou.ui.components.ExpressiveChipSegmentedToggle
 import ru.ratcraft.meshyou.ui.components.ExpressiveMarkPlaque
 import ru.ratcraft.meshyou.ui.components.ExpressivePullToRefreshBox
@@ -61,6 +64,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     val isRefreshing by viewModel.isRefreshing.collectAsState()
     val viewMode by viewModel.marksViewMode.collectAsState()
     val showWeightedGpa by viewModel.showWeightedGpa.collectAsState()
+    val fiveColorThreshold by viewModel.fiveColorThreshold.collectAsState()
 
     val periodsSchedules by viewModel.periodsSchedules.collectAsState()
     val corePeriods by viewModel.corePeriods.collectAsState()
@@ -130,9 +134,12 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
             subjectSummaries
         } else {
             subjectSummaries.map { subj ->
+                // A blank title used to match every period ("x".contains("") == true).
                 val matchingPeriod = subj.periods.firstOrNull { p ->
-                    p.title.contains(selectedPeriod.title, ignoreCase = true) ||
-                    selectedPeriod.title.contains(p.title, ignoreCase = true)
+                    p.title.isNotBlank() && selectedPeriod.title.isNotBlank() && (
+                        p.title.contains(selectedPeriod.title, ignoreCase = true) ||
+                            selectedPeriod.title.contains(p.title, ignoreCase = true)
+                        )
                 }
 
                 val periodMarksByDate = if (selectedPeriod.startDate.isNotBlank() && selectedPeriod.endDate.isNotBlank()) {
@@ -165,21 +172,10 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     periodMarksByDate
                 }
 
-                val hasExtraFromMarks = basePeriodMarks.isNotEmpty() && periodMarks.size > basePeriodMarks.size
-                val periodAvg = if (!hasExtraFromMarks && (matchingPeriod?.average ?: 0.0) > 0.0) {
-                    matchingPeriod!!.average
-                } else if (periodMarks.isNotEmpty()) {
-                    val valid = periodMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-                    if (valid.isNotEmpty()) {
-                        if (showWeightedGpa) {
-                            val wSum = valid.sumOf { it.effectiveValue * it.weight }
-                            val wTotal = valid.sumOf { it.weight }
-                            if (wTotal > 0.0) wSum / wTotal else 0.0
-                        } else {
-                            valid.map { it.effectiveValue }.average()
-                        }
-                    } else 0.0
-                } else 0.0
+                // Server period average is shown as the server's; the local value is computed separately
+                // from the period marks and never replaces it silently.
+                val periodServerAvg = matchingPeriod?.serverAverage?.takeIf { it > 0.0 }
+                val periodAvg = periodServerAvg ?: MarkScale.average(periodMarks, showWeightedGpa).value
 
                 // Финальная аттестационная оценка:
                 // 1) Из конкретного периода в API (matchingPeriod.fixedValue)
@@ -192,6 +188,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                 subj.copy(
                     averageMark = periodAvg,
+                    serverAverage = periodServerAvg,
                     finalMark = periodFinalMark,
                     marks = periodMarks
                 )
@@ -223,23 +220,16 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                 it.controlFormName?.trim().equals(filterForm, ignoreCase = true)
             }
             if (matchedMarks.isEmpty()) return@mapNotNull null
-            val valid = matchedMarks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            val avg = if (valid.isNotEmpty()) {
-                if (showWeightedGpa) {
-                    val wTotal = valid.sumOf { it.weight }
-                    if (wTotal > 0.0) valid.sumOf { it.effectiveValue * it.weight } / wTotal else 0.0
-                } else {
-                    valid.map { it.effectiveValue }.average()
-                }
-            } else 0.0
-            subj.copy(marks = matchedMarks, averageMark = avg)
+            // The server has no average per work type: local only. Scale stays per mark, so the filter cannot change it.
+            val avg = MarkScale.average(matchedMarks, showWeightedGpa).value
+            subj.copy(marks = matchedMarks, averageMark = avg, serverAverage = null)
         }
     }
 
     // Все оценки текущего выбранного периода (и фильтра формы контроля), сгруппированные по датам
     val allMarksGroupedByDate = remember(filteredSubjectSummaries) {
         filteredSubjectSummaries.flatMap { it.marks }
-            .groupBy { it.date }
+            .groupBy { it.date.substringBefore("T").trim() }
             .toList()
             .sortedByDescending { it.first }
     }
@@ -259,6 +249,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
     }
 
     var showGpaInfoDialog by remember { mutableStateOf(false) }
+    var showFiveThresholdDialog by remember { mutableStateOf(false) }
     val activeGpa by viewModel.activeGpa.collectAsState()
 
     // Серверный средний балл за выбранный период:
@@ -268,24 +259,23 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
         if (selectedPeriod.id == "all") {
             activeGpa
         } else {
-            val avgs = displaySubjectSummaries.map { it.averageMark }.filter { it > 0.0 }
-            if (avgs.isNotEmpty()) avgs.average() else activeGpa
+            // Only server values here: local subject averages must not leak into the server GPA.
+            val avgs = displaySubjectSummaries.mapNotNull { it.serverAverage?.takeIf { v -> v > 0.0 } }
+            if (avgs.isNotEmpty()) avgs.average() else 0.0
         }
     }
 
     // Локальный расчёт строго по оценкам выбранного периода (четверти / всего года)
     val localGpa = remember(displaySubjectSummaries, showWeightedGpa) {
         val subjAverages = displaySubjectSummaries.mapNotNull { subj ->
-            val validMarks = subj.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-            if (validMarks.isEmpty()) null
-            else if (showWeightedGpa) {
-                val wTotal = validMarks.sumOf { it.weight }
-                if (wTotal > 0.0) validMarks.sumOf { it.effectiveValue * it.weight } / wTotal else null
-            } else {
-                validMarks.map { it.effectiveValue }.average()
-            }
-        }.filter { it > 0.0 }
+            subj.localAverage(showWeightedGpa).takeIf { it.hasValue }?.value
+        }
         if (subjAverages.isNotEmpty()) subjAverages.average() else 0.0
+    }
+    val localGpaPartial = remember(displaySubjectSummaries, showWeightedGpa) {
+        displaySubjectSummaries.any { subj ->
+            subj.localAverage(showWeightedGpa).let { it.isPartial || it.mixedScales }
+        }
     }
 
     val periodSubtitle = remember(selectedPeriod) {
@@ -371,7 +361,7 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                                     val periodTag = if (selectedPeriod.id == "all") "Весь год" else selectedPeriod.title
                                     Text(
                                         text = if (localGpa > 0.0) {
-                                            "Локальный расчёт ($periodTag): ${formatDecimal(localGpa, 2)}"
+                                            "Локальный расчёт ($periodTag): ${formatDecimal(localGpa, 2)}" + if (localGpaPartial) " (частично)" else ""
                                         } else {
                                             "Средний балл (МЭШ • $periodTag)"
                                         },
@@ -405,11 +395,31 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            Text(
-                                text = periodSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = periodSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Surface(
+                                    onClick = { showFiveThresholdDialog = true },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ) {
+                                    Text(
+                                        text = "5 от ${formatDecimal(fiveColorThreshold.toDouble(), 2)}",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -423,40 +433,53 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     )
                 }
 
-                // 3. Mode Header with Segmented Selector (Предметы / Даты)
+                // 3. Keep the view switch on its own line so it remains visible on narrow phones.
                 item(key = "mode_header") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Text(
-                                text = "Оценки",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = when {
-                                    activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
-                                    viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
-                                    else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Оценки",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = when {
+                                        activeControlForm != null -> "${filteredSubjectSummaries.size} предм. • ${filteredSubjectSummaries.sumOf { it.marks.size }} оц."
+                                        viewMode == MarksViewMode.BY_SUBJECT -> "${filteredSubjectSummaries.size} предметов"
+                                        else -> "${allMarksGroupedByDate.sumOf { it.second.size }} оценок"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // Expressive Chip Segmented Selector (Чипсины)
                         ExpressiveChipSegmentedToggle(
                             items = listOf(MarksViewMode.BY_SUBJECT, MarksViewMode.BY_DATE),
                             selectedItem = viewMode,
                             onItemSelected = { viewModel.setMarksViewMode(it) },
-                            label = { when (it) { MarksViewMode.BY_SUBJECT -> "Предметы"; MarksViewMode.BY_DATE -> "Даты" } },
-                            icon = { when (it) { MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject; MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth } }
+                            modifier = Modifier.align(Alignment.End),
+                            label = {
+                                when (it) {
+                                    MarksViewMode.BY_SUBJECT -> "Предметы"
+                                    MarksViewMode.BY_DATE -> "Даты"
+                                }
+                            },
+                            icon = {
+                                when (it) {
+                                    MarksViewMode.BY_SUBJECT -> Icons.AutoMirrored.Rounded.Subject
+                                    MarksViewMode.BY_DATE -> Icons.Rounded.CalendarMonth
+                                }
+                            }
                         )
                     }
                 }
@@ -516,13 +539,14 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                             subjectSummary = subject,
                             selectedPeriod = selectedPeriod,
                             showWeightedGpa = showWeightedGpa,
+                            fiveColorThreshold = fiveColorThreshold.toDouble(),
                             forceExpanded = expandedSearchSubject == subject.subject,
                             isHighlighted = highlightedSubject == subject.subject,
+                            attestationRequiredMarks = viewModel.requiredMarksFor(subject.subject),
+                            lessonsPerWeek = viewModel.lessonsPerWeekFor(subject.subject),
                             onOpenCalculator = {
                                 viewModel.openMarkCalculator(subject)
                             },
-                            attestationRequiredMarks = viewModel.requiredMarksFor(subject.subject),
-                            lessonsPerWeek = viewModel.lessonsPerWeekFor(subject.subject),
                             onMarkClick = { viewModel.openMarkDetails(it) }
                         )
                     }
@@ -610,6 +634,107 @@ fun MarksScreen(viewModel: MeshMainViewModel) {
                     shape = PillShape
                 ) {
                     Text("Понятно")
+                }
+            },
+            shape = ExpressiveCardShape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f)
+        )
+    }
+
+    if (showFiveThresholdDialog) {
+        val isDark = ru.ratcraft.meshyou.ui.theme.LocalIsDarkTheme.current
+        var tempThreshold by remember(fiveColorThreshold) { mutableStateOf(fiveColorThreshold) }
+        val previewGreenFg = if (isDark) ScoreGreenDark else ScoreGreenLight
+        val previewGreenBg = if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+        val presets = remember { listOf(4.50f, 4.60f, 4.65f, 4.70f) }
+
+        AlertDialog(
+            onDismissRequest = { showFiveThresholdDialog = false },
+            title = {
+                Text(
+                    text = "Порог цвета пятёрки",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Средний балл предмета будет окрашиваться в зелёный цвет, начиная с указанного значения.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Текущий порог",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = PillShape,
+                            color = previewGreenBg
+                        ) {
+                            Text(
+                                text = formatDecimal(tempThreshold.toDouble(), 2),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = previewGreenFg
+                            )
+                        }
+                    }
+                    Slider(
+                        value = tempThreshold,
+                        onValueChange = { raw ->
+                            tempThreshold = (kotlin.math.round(raw * 100f) / 100f).coerceIn(4.00f, 5.00f)
+                        },
+                        valueRange = 4.00f..5.00f
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { preset ->
+                            val isSelected = kotlin.math.abs(tempThreshold - preset) < 0.005f
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { tempThreshold = preset },
+                                label = {
+                                    Text(
+                                        text = formatDecimal(preset.toDouble(), 2),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                },
+                                shape = PillShape
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setFiveColorThreshold(4.50f)
+                        showFiveThresholdDialog = false
+                    },
+                    shape = PillShape
+                ) {
+                    Text("Сбросить")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setFiveColorThreshold(tempThreshold)
+                        showFiveThresholdDialog = false
+                    },
+                    shape = PillShape
+                ) {
+                    Text("Сохранить")
                 }
             },
             shape = ExpressiveCardShape,
@@ -1006,6 +1131,7 @@ fun SubjectMarksCard(
     subjectSummary: SubjectSummary,
     selectedPeriod: StudyPeriodOption? = null,
     showWeightedGpa: Boolean = true,
+    fiveColorThreshold: Double = 4.50,
     forceExpanded: Boolean = false,
     isHighlighted: Boolean = false,
     attestationRequiredMarks: Int? = null,
@@ -1020,33 +1146,34 @@ fun SubjectMarksCard(
         }
     }
 
-    val effAvg = subjectSummary.getEffectiveAverage(showWeightedGpa)
-    val validMarks = subjectSummary.marks.filter { (!it.isPoint || it.isPointExpired) && it.effectiveValue in 2..5 }
-    val localAvg = if (validMarks.isNotEmpty()) {
-        if (showWeightedGpa) {
-            val wSum = validMarks.sumOf { it.effectiveValue * it.weight }
-            val wTotal = validMarks.sumOf { it.weight }
-            if (wTotal > 0.0) wSum / wTotal else 0.0
-        } else {
-            validMarks.map { it.effectiveValue }.average()
-        }
-    } else 0.0
+    val displayedAvg = subjectSummary.displayedAverage(showWeightedGpa)
+    val effAvg = displayedAvg.value
+    val localAverage = subjectSummary.localAverage(showWeightedGpa)
+    val canForecast = displayedAvg.allowsFivePointForecast
+    // Small caption above the pill: local value next to a server one, or a partial marker.
+    val avgCaption: String? = when {
+        displayedAvg.source == AverageSource.SERVER && localAverage.hasValue ->
+            "лок. " + formatDecimal(localAverage.value, 2) + if (localAverage.isPartial) "*" else ""
+        displayedAvg.source == AverageSource.LOCAL && displayedAvg.isPartial ->
+            "частично ${displayedAvg.countedMarks}/${displayedAvg.countedMarks + displayedAvg.droppedMarks}"
+        else -> null
+    }
     val hasFinalMark = !subjectSummary.finalMark.isNullOrBlank()
     val finalVal = subjectSummary.finalMark.orEmpty()
 
     val isDark = ru.ratcraft.meshyou.ui.theme.LocalIsDarkTheme.current
 
     val markColor = when {
-        effAvg <= 0.0 -> MaterialTheme.colorScheme.onSurfaceVariant
-        effAvg >= 4.5 -> if (isDark) ScoreGreenDark else ScoreGreenLight
+        effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.onSurfaceVariant
+        effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenDark else ScoreGreenLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueDark else ScoreBlueLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeDark else ScoreOrangeLight
         else -> if (isDark) ScoreRedDark else ScoreRedLight
     }
 
     val markBgColor = when {
-        effAvg <= 0.0 -> MaterialTheme.colorScheme.surfaceVariant
-        effAvg >= 4.5 -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
+        effAvg <= 0.0 || !canForecast -> MaterialTheme.colorScheme.surfaceVariant
+        effAvg >= fiveColorThreshold -> if (isDark) ScoreGreenContainerDark else ScoreGreenContainerLight
         effAvg >= 3.6 -> if (isDark) ScoreBlueContainerDark else ScoreBlueContainerLight
         effAvg >= 2.7 -> if (isDark) ScoreOrangeContainerDark else ScoreOrangeContainerLight
         else -> if (isDark) ScoreRedContainerDark else ScoreRedContainerLight
@@ -1101,7 +1228,8 @@ fun SubjectMarksCard(
                     }.orEmpty()
                     val subtitleText = when {
                         hasFinalMark -> "${subjectSummary.marks.size} оценок • $finalMarkLabel$attestationHint"
-                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок$attestationHint • Прогноз: $predictedMark"
+                        canForecast -> "${subjectSummary.marks.size} оценок$attestationHint • Прогноз: $predictedMark"
+                        effAvg > 0.0 -> "${subjectSummary.marks.size} оценок$attestationHint"
                         else -> "Оценок пока нет"
                     }
                     Text(
@@ -1144,9 +1272,9 @@ fun SubjectMarksCard(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.padding(end = 8.dp)
                             ) {
-                                if (localAvg > 0.0) {
+                                if (avgCaption != null) {
                                     Text(
-                                        text = formatDecimal(localAvg, 2),
+                                        text = avgCaption,
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
@@ -1172,9 +1300,9 @@ fun SubjectMarksCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.padding(end = 8.dp)
                         ) {
-                            if (localAvg > 0.0) {
+                            if (avgCaption != null) {
                                 Text(
-                                    text = formatDecimal(localAvg, 2),
+                                    text = avgCaption,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
@@ -1233,10 +1361,7 @@ fun SubjectMarksCard(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val sortedSubjectMarks = remember(subjectSummary.marks) {
-                            subjectSummary.marks.sortedWith(
-                                compareByDescending<MarkItem> { it.isPoint || !it.pointDate.isNullOrBlank() || it.rawValue.endsWith(".") }
-                                    .thenByDescending { it.createdAt ?: it.date }
-                            )
+                            MarkHistoryOrdering.newestFirst(subjectSummary.marks)
                         }
                         sortedSubjectMarks.forEach { mark ->
                             Row(

@@ -1,17 +1,15 @@
 package ru.ratcraft.meshyou.data.remote
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.forms.MultiPartFormDataContent
-import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
-import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.contentType
+import kotlin.random.Random
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -145,7 +143,7 @@ internal class CdzReadApi(
     suspend fun startAttempt(
         challenge: String,
         headers: Map<String, String>,
-        body: String
+        body: String? = null
     ): ApiResponse<String> = executeRaw(
         method = HttpMethod.Post,
         url = "$base/webtests/exam/rest/secure/challenge/$challenge/start-attempt",
@@ -157,30 +155,21 @@ internal class CdzReadApi(
         headers: Map<String, String>,
         requestJson: String
     ): ApiResponse<String> = try {
+        val boundary = "----MeshBoundary${Random.nextLong().toULong().toString(16)}"
+        val multipartBytes = buildAnswerMultipartBody(boundary, requestJson)
         val resp = client.request("$base/webtests/exam/rest/secure/challenge/task/answer") {
             this.method = HttpMethod.Post
             for ((k, v) in headers) {
-                if (!k.equals("Content-Type", ignoreCase = true)) {
+                if (!k.equals("Content-Type", ignoreCase = true) &&
+                    !k.equals("Content-Length", ignoreCase = true)
+                ) {
                     header(k, v)
                 }
             }
             setBody(
-                MultiPartFormDataContent(
-                    formData {
-                        append(
-                            key = "request",
-                            value = requestJson.encodeToByteArray(),
-                            headers = Headers.build {
-                                append(HttpHeaders.ContentType, "application/json")
-                                // formData already adds `form-data; name="request"`.
-                                // Add only the filename to avoid duplicating that header.
-                                append(
-                                    HttpHeaders.ContentDisposition,
-                                    "filename=\"blob\""
-                                )
-                            }
-                        )
-                    }
+                ByteArrayContent(
+                    bytes = multipartBytes,
+                    contentType = ContentType.MultiPart.FormData.withParameter("boundary", boundary)
                 )
             )
         }
@@ -266,5 +255,25 @@ internal class CdzReadApi(
         }
     } catch (e: Exception) {
         ApiResponse(statusCode = 0, data = null, errorText = e.message)
+    }
+}
+
+/**
+ * Формирует RFC 7578 multipart/form-data тело для сохранения ответа ЦДЗ
+ * с явными кавычками `name="request"; filename="blob"`.
+ */
+internal fun buildAnswerMultipartBody(boundary: String, requestJson: String): ByteArray {
+    val prefix = (
+        "--$boundary\r\n" +
+            "Content-Disposition: form-data; name=\"request\"; filename=\"blob\"\r\n" +
+            "Content-Type: application/json\r\n" +
+            "\r\n"
+        ).encodeToByteArray()
+    val payload = requestJson.encodeToByteArray()
+    val suffix = "\r\n--$boundary--\r\n".encodeToByteArray()
+    return ByteArray(prefix.size + payload.size + suffix.size).also { out ->
+        prefix.copyInto(out, destinationOffset = 0)
+        payload.copyInto(out, destinationOffset = prefix.size)
+        suffix.copyInto(out, destinationOffset = prefix.size + payload.size)
     }
 }

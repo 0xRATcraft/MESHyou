@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -18,13 +19,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
-import ru.ratcraft.meshyou.data.model.AttestationRule
-import ru.ratcraft.meshyou.data.model.AttestationRulesDefaults
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -41,8 +40,9 @@ import ru.ratcraft.meshyou.data.remote.AttestationResponseDTO
 import ru.ratcraft.meshyou.data.remote.CdzResultUrl
 import ru.ratcraft.meshyou.data.remote.GitHubReleaseInfo
 import ru.ratcraft.meshyou.data.remote.GitHubUpdateManager
-import ru.ratcraft.meshyou.data.remote.getOsTypeName
 import ru.ratcraft.meshyou.data.remote.OAuthRedirectBus
+import ru.ratcraft.meshyou.data.remote.ensureDesktopOAuthServer
+import ru.ratcraft.meshyou.data.remote.ParsedUrl
 import ru.ratcraft.meshyou.data.remote.RegionRegistry
 import ru.ratcraft.meshyou.data.remote.StudentCardDTO
 import ru.ratcraft.meshyou.data.remote.StudentCardQrDTO
@@ -54,6 +54,10 @@ import ru.ratcraft.meshyou.data.repository.MeshRepository
 import ru.ratcraft.meshyou.data.repository.MoskvenokException
 import ru.ratcraft.meshyou.data.repository.MoskvenokRepository
 import ru.ratcraft.meshyou.data.repository.MoskvenokUiState
+import ru.ratcraft.meshyou.data.repository.TournamentsRepository
+import ru.ratcraft.meshyou.data.model.TournamentUiItem
+import ru.ratcraft.meshyou.data.model.TournamentParticipantUiItem
+import ru.ratcraft.meshyou.data.model.TournamentTaskUiItem
 import ru.ratcraft.meshyou.util.CollegeScheduleUtils
 import ru.ratcraft.meshyou.ui.platform.PlatformDownloadResult
 import ru.ratcraft.meshyou.ui.platform.formatDecimal
@@ -65,7 +69,7 @@ import ru.ratcraft.meshyou.ui.platform.platformReadBytesFromUriOrPath
 import ru.ratcraft.meshyou.ui.platform.showPlatformToast
 
 enum class MainTab {
-    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
+    DASHBOARD, SCHEDULE, HOMEWORK, MARKS, EXAMS, GIFTS, TOURNAMENTS, RATING, CLASSMATES, CIRCLES, SOFT_SKILLS, WORKBOOK, ATTENDANCE, MEALS, MOSKVENOK, PORTFOLIO, GRADEBOOK, STUDENT_CARD, EVENTS_FEED, SETTINGS, AUTH
 }
 
 data class CdzSolveLaunch(
@@ -151,6 +155,15 @@ class MeshMainViewModel(
     private val _gpaTargetScore = MutableStateFlow(sessionManager.gpaTargetScore)
     val gpaTargetScore: StateFlow<Float> = _gpaTargetScore.asStateFlow()
 
+    private val _fiveColorThreshold = MutableStateFlow(sessionManager.fiveColorThreshold)
+    val fiveColorThreshold: StateFlow<Float> = _fiveColorThreshold.asStateFlow()
+
+    fun setFiveColorThreshold(threshold: Float) {
+        val clamped = threshold.coerceIn(4.00f, 5.00f)
+        sessionManager.fiveColorThreshold = clamped
+        _fiveColorThreshold.value = clamped
+    }
+
     private val _autoRefreshMinutes = MutableStateFlow(sessionManager.autoRefreshIntervalMinutes)
     val autoRefreshMinutes: StateFlow<Int> = _autoRefreshMinutes.asStateFlow()
 
@@ -219,6 +232,9 @@ class MeshMainViewModel(
 
     private val _themeMode = MutableStateFlow(sessionManager.themeMode)
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    private val _visualStyle = MutableStateFlow(sessionManager.visualStyle)
+    val visualStyle: StateFlow<String> = _visualStyle.asStateFlow()
 
     private val _isAmoledDark = MutableStateFlow(sessionManager.isAmoledDark)
     val isAmoledDark: StateFlow<Boolean> = _isAmoledDark.asStateFlow()
@@ -542,6 +558,29 @@ class MeshMainViewModel(
     val epguSyncError: StateFlow<String?> = repository.epguSyncError
     val rewards: StateFlow<List<RewardItem>> = repository.rewards
     val profileRewards: StateFlow<List<ProfileRewardItem>> = repository.profileRewards
+
+    private val tournamentsRepository = TournamentsRepository(sessionManager)
+
+    private val _tournaments = MutableStateFlow<List<TournamentUiItem>>(emptyList())
+    val tournaments: StateFlow<List<TournamentUiItem>> = _tournaments.asStateFlow()
+
+    private val _selectedTournamentDetail = MutableStateFlow<TournamentUiItem?>(null)
+    val selectedTournamentDetail: StateFlow<TournamentUiItem?> = _selectedTournamentDetail.asStateFlow()
+
+    private val _selectedTournamentParticipants = MutableStateFlow<List<TournamentParticipantUiItem>>(emptyList())
+    val selectedTournamentParticipants: StateFlow<List<TournamentParticipantUiItem>> = _selectedTournamentParticipants.asStateFlow()
+
+    private val _isTournamentsLoading = MutableStateFlow(false)
+    val isTournamentsLoading: StateFlow<Boolean> = _isTournamentsLoading.asStateFlow()
+
+    private val _isTournamentDetailLoading = MutableStateFlow(false)
+    val isTournamentDetailLoading: StateFlow<Boolean> = _isTournamentDetailLoading.asStateFlow()
+
+    private val _isTournamentActionBusy = MutableStateFlow(false)
+    val isTournamentActionBusy: StateFlow<Boolean> = _isTournamentActionBusy.asStateFlow()
+
+    private val _tournamentsError = MutableStateFlow<String?>(null)
+    val tournamentsError: StateFlow<String?> = _tournamentsError.asStateFlow()
     val works: StateFlow<List<WorkItem>> = repository.works
     val ratingInfo: StateFlow<RatingInfo> = repository.ratingInfo
     val academicClassRanks: StateFlow<List<AcademicClassRankItem>> = repository.academicClassRanks
@@ -608,17 +647,13 @@ class MeshMainViewModel(
                 .minus(30, DateTimeUnit.DAY)
                 .toString()
             val monthAvgs = subjects.mapNotNull { subj ->
-                val valid = subj.marks.filter { m ->
+                val recentMarks = subj.marks.filter { m ->
                     val d = m.date.take(10)
-                    d.length == 10 && d >= monthAgoStr && m.effectiveValue in 1..5
+                    d.length == 10 && d >= monthAgoStr
                 }
-                if (valid.isEmpty()) return@mapNotNull null
-                if (weighted) {
-                    val sumW = valid.sumOf { it.weight.coerceAtLeast(1.0) }
-                    if (sumW > 0.0) valid.sumOf { it.effectiveValue * it.weight.coerceAtLeast(1.0) } / sumW else null
-                } else {
-                    valid.map { it.effectiveValue.toDouble() }.average()
-                }
+                // Same rules as the Marks screen (weights are not inflated to 1.0 any more).
+                val local = ru.ratcraft.meshyou.data.model.MarkScale.average(recentMarks, weighted)
+                if (local.hasValue) local.value else null
             }.filter { it > 0.0 }
             if (monthAvgs.isNotEmpty()) {
                 return@combine monthAvgs.average()
@@ -801,12 +836,21 @@ class MeshMainViewModel(
 
     fun selectRegion(rgn: Int, customUrl: String? = sessionManager.customRegionUrl) {
         val prevRgn = sessionManager.selectedRegionId
+        val prevCustomUrl = sessionManager.customRegionUrl
+        val wasLoggedIn = sessionManager.isLoggedIn
+        val customRegionUrlChanged = rgn == RegionRegistry.REGION_CUSTOM &&
+            customUrl != null &&
+            RegionRegistry.normalizeBaseUrl(customUrl) != RegionRegistry.normalizeBaseUrl(prevCustomUrl)
+        val regionChanged = prevRgn != rgn || customRegionUrlChanged
+        if (regionChanged) {
+            resetOAuthState()
+        }
         if (customUrl != null) {
             sessionManager.customRegionUrl = customUrl
         }
         sessionManager.selectedRegionId = rgn
         _selectedRegion.value = sessionManager.getActiveRegion()
-        if (prevRgn != rgn && sessionManager.isLoggedIn) {
+        if (regionChanged && wasLoggedIn) {
             sessionManager.clearSessionIdentity(clearProfileId = true)
             sessionManager.clearCache()
             repository.loadCachedData()
@@ -822,18 +866,39 @@ class MeshMainViewModel(
     private val _authWebViewUrl = MutableStateFlow<String?>(null)
     val authWebViewUrl: StateFlow<String?> = _authWebViewUrl.asStateFlow()
 
+    private var oauthJob: Job? = null
+    private var oauthCallbackConsumed = false
+    private var oauthRequestGeneration = sessionManager.oauthAttemptGeneration
+
+    private fun cancelOAuthRequest(clearAttempt: Boolean = true): Long {
+        oauthRequestGeneration += 1
+        val generation = oauthRequestGeneration
+        sessionManager.oauthAttemptGeneration = generation
+        oauthJob?.cancel()
+        oauthJob = null
+        if (clearAttempt) {
+            sessionManager.oauthState = null
+            sessionManager.oauthCodeVerifier = null
+            oauthCallbackConsumed = false
+        }
+        return generation
+    }
+
     fun prepareAuthWebViewUrl(useEsia: Boolean = true) {
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
         _authWebViewUrl.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.buildAuthUrl()
+                gosuslugiAuthManager.buildAuthUrl(attemptGeneration = generation)
             } else {
-                oauthManager.buildAuthUrl(useEsia = useEsia)
+                oauthManager.buildAuthUrl(useEsia = useEsia, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { uri ->
+                ensureDesktopOAuthServer()
                 _authWebViewUrl.value = uri.toString()
             }.onFailure { err ->
                 _oAuthError.value = err.message ?: "Не удалось подготовить страницу входа"
@@ -842,14 +907,17 @@ class MeshMainViewModel(
     }
 
     fun startOAuthLogin(useEsia: Boolean = true) {
+        val generation = cancelOAuthRequest()
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        _authWebViewUrl.value = null
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider) {
-                gosuslugiAuthManager.startAuthFlow()
+                gosuslugiAuthManager.startAuthFlow(attemptGeneration = generation)
             } else {
-                oauthManager.startAuthFlow(useEsia = useEsia)
+                oauthManager.startAuthFlow(useEsia = useEsia, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             if (res.isFailure) {
                 _isOAuthLoading.value = false
                 _oAuthError.value = res.exceptionOrNull()?.message ?: "Не удалось открыть браузер для авторизации"
@@ -857,15 +925,21 @@ class MeshMainViewModel(
         }
     }
 
-    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}) {
+    fun handleAuthDeepLink(uriString: String, onSuccess: () -> Unit = {}): Boolean {
+        if (oauthCallbackConsumed) return true
+        val state = ParsedUrl.parse(uriString).getQueryParameter("state")
+        if (state.isNullOrBlank() || state != sessionManager.oauthState) return false
+        oauthCallbackConsumed = true
+        val generation = cancelOAuthRequest(clearAttempt = false)
         _isOAuthLoading.value = true
         _oAuthError.value = null
-        viewModelScope.launch {
+        oauthJob = viewModelScope.launch {
             val res = if (selectedRegion.value.isGosuslugiProvider || uriString.startsWith("gosuslugi-school://")) {
-                gosuslugiAuthManager.handleAuthRedirect(uriString)
+                gosuslugiAuthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             } else {
-                oauthManager.handleAuthRedirect(uriString)
+                oauthManager.handleAuthRedirect(uriString, attemptGeneration = generation)
             }
+            if (generation != oauthRequestGeneration) return@launch
             _isOAuthLoading.value = false
             res.onSuccess { token ->
                 val safeToken = token.takeIf { it.isNotBlank() }
@@ -874,15 +948,19 @@ class MeshMainViewModel(
                     saveAuthToken(safeToken)
                     onSuccess()
                 } else {
+                    oauthCallbackConsumed = false
                     _oAuthError.value = "Сервер не вернул токен МЭШ"
                 }
             }.onFailure { err ->
+                oauthCallbackConsumed = false
                 _oAuthError.value = err.message ?: "Ошибка авторизации"
             }
         }
+        return true
     }
 
     fun resetOAuthState() {
+        cancelOAuthRequest()
         _isOAuthLoading.value = false
         _oAuthError.value = null
         _authWebViewUrl.value = null
@@ -996,11 +1074,6 @@ class MeshMainViewModel(
             }
         }
         viewModelScope.launch {
-            OAuthRedirectBus.consumePending()?.let { pending ->
-                handleAuthDeepLink(pending)
-            }
-        }
-        viewModelScope.launch {
             repository.unauthorizedEvent.collect {
                 val now = Clock.System.now().toEpochMilliseconds()
                 if (now - lastAutoRefreshSuccessMs < 60_000L) {
@@ -1058,7 +1131,6 @@ class MeshMainViewModel(
     }
 
     fun triggerBackgroundUpdateAndCounterCheck() {
-        if (getOsTypeName() == "ios") return
         viewModelScope.launch {
             try {
                 val release = gitHubUpdateManager.checkForUpdates()
@@ -1394,6 +1466,44 @@ class MeshMainViewModel(
         }
     }
 
+    fun replaceWorkbookFile(
+        lessonId: Long,
+        studentWorkId: Long,
+        oldFileUuid: String,
+        oldOrderNumber: Int,
+        pathOrUri: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val readResult = platformReadBytesFromUriOrPath(pathOrUri)
+                    ?: throw IllegalStateException("Не удалось прочитать файл")
+                val fileName = readResult.first
+                val (mimeType, bytes) = readResult.second
+                repository.replaceWorkbookFile(
+                    lessonScheduleItemId = lessonId,
+                    studentWorkId = studentWorkId,
+                    oldFileUuid = oldFileUuid,
+                    oldOrderNumber = oldOrderNumber,
+                    fileName = fileName,
+                    bytes = bytes,
+                    mimeType = mimeType
+                )
+            } catch (e: Exception) {
+                repository.reportWorkbookUploadError(e.message ?: "Ошибка чтения файла")
+            }
+        }
+    }
+
+    fun reorderWorkbookFiles(
+        lessonId: Long,
+        studentWorkId: Long,
+        orderedFileUuids: List<String>
+    ) {
+        viewModelScope.launch {
+            repository.reorderWorkbookFiles(lessonId, studentWorkId, orderedFileUuids)
+        }
+    }
+
     fun clearWorkbookUploadError() {
         repository.clearWorkbookUploadError()
     }
@@ -1485,16 +1595,14 @@ class MeshMainViewModel(
         _attestationRules.value = sessionManager.attestationRules
     }
 
-    /** Сколько уроков в неделю по предмету (по самому свежему доступному дню). */
+    /** Сколько уроков в неделю по предмету (максимум по доступным дням). */
     fun lessonsPerWeekFor(subjectName: String): Int {
         if (subjectName.isBlank()) return 0
-        val dates = repository.weekSchedule.value.keys.sorted()
-        if (dates.isEmpty()) return 0
-        val perDate = dates.map { date ->
-            repository.weekSchedule.value[date].orEmpty()
-                .count { it.subject.equals(subjectName, ignoreCase = true) }
-        }
-        return perDate.maxOrNull() ?: 0
+        val week = repository.weekSchedule.value
+        if (week.isEmpty()) return 0
+        return week.values.maxOfOrNull { lessons ->
+            lessons.count { it.subject.equals(subjectName, ignoreCase = true) }
+        } ?: 0
     }
 
     fun requiredMarksFor(subjectName: String): Int? {
@@ -1511,11 +1619,7 @@ class MeshMainViewModel(
         _scheduleOverrideDates.value = sessionManager.scheduleOverrides.keys
     }
 
-    /**
-     * Сохраняет правку дня и применяет тот же набор уроков на [applyWeeks] недель вперёд
-     * с шагом 7 дней (только для редактируемого дня недели).
-     * [applyWeeks] = 1 сохраняет только сам день.
-     */
+    /** Сохраняет правку дня и применяет уроки на [applyWeeks] недель вперёд. */
     fun saveScheduleDayEdit(
         date: String,
         lessons: List<LessonScheduleItem>,
@@ -1527,12 +1631,8 @@ class MeshMainViewModel(
         val overrides = sessionManager.scheduleOverrides.toMutableMap()
         for (i in 0 until weeks) {
             val target = baseDate.plus(i * 7, DateTimeUnit.DAY).toString()
-            val numbered = if (lessons.isEmpty()) {
-                emptyList()
-            } else {
-                lessons.mapIndexed { idx, lesson ->
-                    lesson.copy(date = target, lessonNumber = idx + 1)
-                }
+            val numbered = lessons.mapIndexed { idx, lesson ->
+                lesson.copy(date = target, lessonNumber = idx + 1)
             }
             overrides[target] = numbered
         }
@@ -1574,6 +1674,12 @@ class MeshMainViewModel(
     fun setThemeMode(mode: String) {
         sessionManager.themeMode = mode
         _themeMode.value = mode
+    }
+
+    fun setVisualStyle(style: String) {
+        val normalized = if (style == "MONOCHROME") "MONOCHROME" else "CLASSIC"
+        sessionManager.visualStyle = normalized
+        _visualStyle.value = normalized
     }
 
     fun toggleAmoledDark(enabled: Boolean) {
@@ -1911,6 +2017,7 @@ class MeshMainViewModel(
             Triple(MainTab.MARKS, "Оценки", "Успеваемость, средний балл, GPA"),
             Triple(MainTab.EXAMS, "Экзамены", "ЕГЭ, ОГЭ, подготовка"),
             Triple(MainTab.GIFTS, "Награды и подарки", "Звезды, квесты, магазин"),
+            Triple(MainTab.TOURNAMENTS, "Турниры на звёзды", "Соревнования, рейтинг, задания"),
             Triple(MainTab.RATING, "Рейтинг", "Класс, топ, лидеры"),
             Triple(MainTab.CLASSMATES, "Одноклассники", "Класс, ученики, дни рождения"),
             Triple(MainTab.CIRCLES, "Кружки и секции", "Кружки, секции, доп образование, занятия, id кружка, спорт, программирование"),
@@ -2217,6 +2324,7 @@ class MeshMainViewModel(
             MainTab.WORKBOOK,
             MainTab.PORTFOLIO,
             MainTab.GIFTS,
+            MainTab.TOURNAMENTS,
             MainTab.RATING,
             MainTab.GRADEBOOK,
             MainTab.STUDENT_CARD,
@@ -2389,6 +2497,7 @@ class MeshMainViewModel(
     }
 
     fun clearCache() {
+        resetOAuthState()
         viewModelScope.launch {
             platformClearWebCookies()
             repository.logout()
@@ -2405,6 +2514,7 @@ class MeshMainViewModel(
     }
 
     fun logout() {
+        resetOAuthState()
         platformClearWebCookies()
         repository.logout()
         sessionManager.authCookies = null
@@ -2654,7 +2764,7 @@ class MeshMainViewModel(
             subject = mark.subject,
             subjectId = mark.subjectId,
             date = mark.date,
-            mark = if (mark.value in 2..5) mark.value else null,
+            mark = mark.value.takeIf { it > 0 },
             rawMark = mark.rawValue,
             isPoint = mark.isPoint,
             pointDate = mark.pointDate,
@@ -3087,6 +3197,109 @@ class MeshMainViewModel(
         lastResultLaunchArgs = null
         _cdzResultState.value = CdzResultUiState()
         refreshGamificationWorksIfNeeded()
+    }
+
+    fun loadTournaments() {
+        if (_isTournamentsLoading.value) return
+        viewModelScope.launch {
+            _isTournamentsLoading.value = true
+            _tournamentsError.value = null
+            val classLevelId = studentProfile.value.classLevelId
+            tournamentsRepository.loadTournaments(classLevelId, isFemale = false)
+                .onSuccess { list ->
+                    _tournaments.value = list
+                }
+                .onFailure { err ->
+                    _tournamentsError.value = err.message ?: "Ошибка загрузки турниров"
+                }
+            _isTournamentsLoading.value = false
+        }
+    }
+
+    fun openTournamentDetail(item: TournamentUiItem) {
+        _selectedTournamentDetail.value = item
+        viewModelScope.launch {
+            _isTournamentDetailLoading.value = true
+            tournamentsRepository.loadTournamentDetail(item.id, isFemale = false)
+                .onSuccess { payload ->
+                    _selectedTournamentDetail.value = payload.tournament
+                    _selectedTournamentParticipants.value = payload.participants
+                    _tournaments.value = _tournaments.value.map {
+                        if (it.id == payload.tournament.id) payload.tournament else it
+                    }
+                }
+            _isTournamentDetailLoading.value = false
+        }
+    }
+
+    fun clearSelectedTournament() {
+        _selectedTournamentDetail.value = null
+        _selectedTournamentParticipants.value = emptyList()
+    }
+
+    fun signUpTournament(workId: String, onResult: (Boolean, String) -> Unit) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.signUpTournament(workId)
+                .onSuccess {
+                    onResult(true, "Ты участвуешь в турнире")
+                    val current = _selectedTournamentDetail.value
+                    if (current != null && current.id == workId) {
+                        openTournamentDetail(current)
+                    } else {
+                        loadTournaments()
+                    }
+                }
+                .onFailure { err ->
+                    onResult(false, err.message ?: "Не удалось принять участие в турнире")
+                }
+            _isTournamentActionBusy.value = false
+        }
+    }
+
+    fun claimTournamentPoints(workId: String, onResult: (Boolean, String) -> Unit) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.claimTournamentPoints(workId)
+                .onSuccess {
+                    onResult(true, "Звёзды начислены")
+                    val current = _selectedTournamentDetail.value
+                    if (current != null && current.id == workId) {
+                        openTournamentDetail(current)
+                    } else {
+                        loadTournaments()
+                    }
+                }
+                .onFailure { err ->
+                    onResult(false, err.message ?: "Не удалось начислить звёзды")
+                }
+            _isTournamentActionBusy.value = false
+        }
+    }
+
+    fun startTournamentTask(
+        task: TournamentTaskUiItem,
+        tournamentId: String,
+        onError: (String) -> Unit
+    ) {
+        if (_isTournamentActionBusy.value) return
+        viewModelScope.launch {
+            _isTournamentActionBusy.value = true
+            tournamentsRepository.launchTournamentTask(task, tournamentId)
+                .onSuccess { url ->
+                    openTestExecution(
+                        url = url,
+                        title = task.title.ifBlank { "Задание турнира" },
+                        fromGamificationWork = true
+                    )
+                }
+                .onFailure { err ->
+                    onError(err.message ?: "Не удалось открыть задание")
+                }
+            _isTournamentActionBusy.value = false
+        }
     }
 
     fun openTestExecution(

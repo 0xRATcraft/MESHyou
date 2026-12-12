@@ -610,7 +610,9 @@ private fun HeroSimulationCard(
                     }
                     if (simResult.baseAverage > 0.0) {
                         Text(
-                            text = "База: ${formatScore(simResult.baseAverage)} (итог ${simResult.baseFinalMark})",
+                            text = "База: ${formatScore(simResult.baseAverage)}" +
+                                (if (simResult.baseFinalMark in 2..5) " (итог ${simResult.baseFinalMark})" else "") +
+                                (if (simResult.droppedMarksCount > 0) " • не учтено: ${simResult.droppedMarksCount}" else ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

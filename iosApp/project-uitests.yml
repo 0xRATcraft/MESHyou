@@ -1,0 +1,42 @@
+# Used only by .github/workflows/ios-screenshots.yml:
+#   xcodegen generate --spec project-uitests.yml
+# Adds the demo-mode UI test target on top of project.yml. The release workflow keeps
+# using project.yml alone, so the IPA build is unaffected.
+include:
+  - project.yml
+
+targets:
+  MeshExpressiveUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: iosAppUITests
+    dependencies:
+      - target: MeshExpressive
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: ru.ratcraft.meshyou.uitests
+        TEST_TARGET_NAME: MeshExpressive
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: YES
+        DEVELOPMENT_TEAM: ""
+
+schemes:
+  MeshExpressive:
+    build:
+      targets:
+        MeshExpressive: all
+  MeshExpressiveUITests:
+    build:
+      targets:
+        MeshExpressive: [running, testing]
+        MeshExpressiveUITests: [testing]
+    test:
+      config: Debug
+      targets:
+        - MeshExpressiveUITests

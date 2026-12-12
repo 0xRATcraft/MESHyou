@@ -11,6 +11,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -30,6 +31,15 @@ class GosuslugiAuthManager(
     private val sessionManager: SessionManager,
     private val httpClient: HttpClient = createConfiguredHttpClient()
 ) {
+    private data class RedirectAttempt(
+        val state: String,
+        val codeVerifier: String?,
+        val clientSecret: String?,
+        val timeMarker: String?,
+        val deviceId: String,
+        val entToken: String
+    )
+
     companion object {
         const val CLIENT_ID = "PGU"
         const val REDIRECT_URI = "gosuslugi-school://delegatedauth"
@@ -110,18 +120,21 @@ class GosuslugiAuthManager(
         @SerialName("accessToken") val accessToken: String? = null
     )
 
-    suspend fun buildAuthUrl(): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun buildAuthUrl(attemptGeneration: Long? = null): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
-                ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+            val deviceId = withContext(Dispatchers.Main) {
+                sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
+                    ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+            }
 
             val entToken = buildEntToken(deviceId)
-            sessionManager.epguEntToken = entToken
 
             try {
                 httpClient.get("https://esia.gosuslugi.ru/esia-rs/api/public/v1/trm/ping?deviceId=${urlEncodeUtf8(entToken)}") {
                     header("User-Agent", USER_AGENT)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {}
 
             val signResponse = httpClient.post(SIGN_ENDPOINT) {
@@ -140,13 +153,8 @@ class GosuslugiAuthManager(
             }
             val signData = meshJson.decodeFromString<SignResponse>(signBody)
 
-            sessionManager.epguClientSecret = signData.secret
-            sessionManager.epguTimeMarker = signData.time
-            sessionManager.oauthState = signData.stateMarker
-
             val codeVerifier = generateCodeVerifier()
             val codeChallenge = generateCodeChallenge(codeVerifier)
-            sessionManager.oauthCodeVerifier = codeVerifier
 
             val encodedTimestamp = signData.time.replace("+", "%2B").replace(" ", "+")
             val rawScope = "http://esia.gosuslugi.ru/usr_inf?mode=w%20http://esia.gosuslugi.ru/usr_sec?mode=w"
@@ -164,53 +172,90 @@ class GosuslugiAuthManager(
                 "&code_challenge_method=S256" +
                 "&instanceId=$encodedInstanceId"
 
+            // Serialize attempt persistence with cancellation and reset in the ViewModel.
+            withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                sessionManager.epguEntToken = entToken
+                sessionManager.epguClientSecret = signData.secret
+                sessionManager.epguTimeMarker = signData.time
+                sessionManager.oauthCodeVerifier = codeVerifier
+                sessionManager.oauthState = signData.stateMarker
+            }
             Result.success(authUriString)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    suspend fun startAuthFlow(): Result<Unit> {
-        val authUrl = buildAuthUrl().getOrElse { return Result.failure(it) }
+    suspend fun startAuthFlow(attemptGeneration: Long? = null): Result<Unit> {
+        val authUrl = buildAuthUrl(attemptGeneration).getOrElse { return Result.failure(it) }
+        ensureDesktopOAuthServer()
         return openBrowserUrl(authUrl)
     }
 
-    suspend fun handleAuthRedirect(uriString: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun handleAuthRedirect(
+        uriString: String,
+        attemptGeneration: Long? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
         try {
             val uri = ParsedUrl.parse(uriString)
-            val callbackError = uri.getQueryParameter("error")
-            if (!callbackError.isNullOrBlank()) {
-                val desc = uri.getQueryParameter("error_description") ?: callbackError
-                return@withContext Result.failure(
-                    IllegalStateException("Ошибка ЕСИА: $callbackError ($desc)")
-                )
+            val state = uri.getQueryParameter("state")?.takeIf { it.isNotBlank() }
+            val attempt = withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                val savedState = sessionManager.oauthState?.takeIf { it.isNotBlank() }
+                if (savedState == null || state == null || savedState != state) {
+                    null
+                } else {
+                    val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
+                        ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
+                    val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
+                        ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
+                    RedirectAttempt(
+                        state = savedState,
+                        codeVerifier = sessionManager.oauthCodeVerifier,
+                        clientSecret = sessionManager.epguClientSecret,
+                        timeMarker = sessionManager.epguTimeMarker,
+                        deviceId = deviceId,
+                        entToken = entToken
+                    ).also {
+                        sessionManager.oauthState = null
+                        sessionManager.oauthCodeVerifier = null
+                    }
+                }
             }
-
-            val fatCode = uri.getQueryParameter("fat_code")
-                ?: uri.getQueryParameter("code")
-                ?: return@withContext Result.failure(
-                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата: $uriString")
-                )
-
-            val state = uri.getQueryParameter("state")
-            val savedState = sessionManager.oauthState
-            if (savedState != null && state != null && savedState != state) {
+            if (attempt == null) {
                 return@withContext Result.failure(
                     IllegalStateException("Несовпадение параметра state (CSRF защита)")
                 )
             }
 
-            val effectiveState = state ?: savedState ?: ""
-            val codeVerifier = sessionManager.oauthCodeVerifier
+            val callbackError = uri.getQueryParameter("error")
+            if (!callbackError.isNullOrBlank()) {
+                val desc = uri.getQueryParameter("error_description")?.takeIf { it.isNotBlank() } ?: callbackError
+                return@withContext Result.failure(
+                    IllegalStateException("Ошибка ЕСИА: $callbackError ($desc)")
+                )
+            }
+
+            val fatCode = uri.getQueryParameter("fat_code")?.takeIf { it.isNotBlank() }
+                ?: uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+                ?: return@withContext Result.failure(
+                    IllegalArgumentException("Параметр 'fat_code' отсутствует в ссылке возврата")
+                )
+            val codeVerifier = attempt.codeVerifier?.takeIf { it.isNotBlank() }
                 ?: return@withContext Result.failure(IllegalStateException("Параметр code_verifier отсутствует в сессии"))
-            val clientSecret = sessionManager.epguClientSecret
+            val clientSecret = attempt.clientSecret
                 ?: return@withContext Result.failure(IllegalStateException("Параметр client_secret отсутствует в сессии"))
-            val timeMarker = sessionManager.epguTimeMarker
+            val timeMarker = attempt.timeMarker
                 ?: return@withContext Result.failure(IllegalStateException("Параметр timestamp отсутствует в сессии"))
-            val deviceId = sessionManager.epguDeviceId?.takeIf { it.isNotBlank() }
-                ?: Uuid.random().toString().also { sessionManager.epguDeviceId = it }
-            val entToken = sessionManager.epguEntToken?.takeIf { it.isNotBlank() }
-                ?: buildEntToken(deviceId).also { sessionManager.epguEntToken = it }
+            val deviceId = attempt.deviceId
+            val entToken = attempt.entToken
 
             val vendor = "Android"
             val modelName = getDeviceModelName()
@@ -221,7 +266,7 @@ class GosuslugiAuthManager(
                     append("client_id", CLIENT_ID)
                     append("client_secret", clientSecret)
                     append("scope", SCOPE)
-                    append("state", effectiveState)
+                    append("state", attempt.state)
                     append("timestamp", timeMarker)
                     append("instanceId", entToken)
                     append("redirect_uri", TOKEN_REDIRECT_URI)
@@ -276,13 +321,21 @@ class GosuslugiAuthManager(
             val effectiveAccessToken = sessionResp.accessToken?.takeIf { it.isNotBlank() }
                 ?: esiaTokens.accessToken
 
-            sessionManager.epguUserId = oid
-            sessionManager.epguSessionId = sessionId
-            sessionManager.epguAccessToken = effectiveAccessToken
-            sessionManager.epguRefreshToken = esiaTokens.refreshToken
-            sessionManager.authToken = effectiveAccessToken
+            withContext(Dispatchers.Main) {
+                if (attemptGeneration != null && sessionManager.oauthAttemptGeneration != attemptGeneration) {
+                    throw CancellationException("OAuth attempt superseded")
+                }
+                sessionManager.epguUserId = oid
+                sessionManager.epguSessionId = sessionId
+                sessionManager.epguAccessToken = effectiveAccessToken
+                sessionManager.epguRefreshToken = esiaTokens.refreshToken
+                sessionManager.epguRefreshState = attempt.state
+                sessionManager.authToken = effectiveAccessToken
+            }
 
             Result.success(effectiveAccessToken)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -361,7 +414,7 @@ class GosuslugiAuthManager(
         return try {
             val clientSecret = sessionManager.epguClientSecret ?: return null
             val timeMarker = sessionManager.epguTimeMarker ?: return null
-            val state = sessionManager.oauthState ?: Uuid.random().toString()
+            val state = sessionManager.epguRefreshState ?: Uuid.random().toString()
 
             val resp = httpClient.submitForm(
                 url = TOKEN_ENDPOINT,
@@ -406,6 +459,7 @@ class GosuslugiAuthManager(
             if (!esiaTokens.refreshToken.isNullOrBlank()) {
                 sessionManager.epguRefreshToken = esiaTokens.refreshToken
             }
+            sessionManager.epguRefreshState = state
             sessionManager.authToken = newAccess
             newAccess
         } catch (_: Exception) {

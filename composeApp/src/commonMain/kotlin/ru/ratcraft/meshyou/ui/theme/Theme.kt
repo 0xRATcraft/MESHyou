@@ -10,6 +10,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -62,13 +64,67 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLowest = MdSurfaceContainerLowestDark
 )
 
+private val MonochromeLightColorScheme = lightColorScheme(
+    primary = Color(0xFF111111),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE5E5E5),
+    onPrimaryContainer = Color(0xFF111111),
+    secondary = Color(0xFF4A4A4A),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8E8E8),
+    onSecondaryContainer = Color(0xFF202020),
+    tertiary = Color(0xFF555555),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFECECEC),
+    onTertiaryContainer = Color(0xFF202020),
+    background = Color(0xFFF7F7F7),
+    surface = Color.White,
+    onSurface = Color(0xFF111111),
+    surfaceVariant = Color(0xFFEAEAEA),
+    onSurfaceVariant = Color(0xFF484848),
+    surfaceContainer = Color(0xFFF0F0F0),
+    surfaceContainerHigh = Color(0xFFE8E8E8),
+    surfaceContainerHighest = Color(0xFFDFDFDF),
+    surfaceContainerLow = Color(0xFFF5F5F5),
+    surfaceContainerLowest = Color.White
+)
+
+private val MonochromeDarkColorScheme = darkColorScheme(
+    primary = Color.White,
+    onPrimary = Color(0xFF111111),
+    primaryContainer = Color(0xFF353535),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFFCACACA),
+    onSecondary = Color(0xFF202020),
+    secondaryContainer = Color(0xFF303030),
+    onSecondaryContainer = Color(0xFFECECEC),
+    tertiary = Color(0xFFBDBDBD),
+    onTertiary = Color(0xFF202020),
+    tertiaryContainer = Color(0xFF383838),
+    onTertiaryContainer = Color(0xFFECECEC),
+    background = Color.Black,
+    surface = Color.Black,
+    onSurface = Color(0xFFF2F2F2),
+    surfaceVariant = Color(0xFF242424),
+    onSurfaceVariant = Color(0xFFCACACA),
+    surfaceContainer = Color(0xFF111111),
+    surfaceContainerHigh = Color(0xFF1A1A1A),
+    surfaceContainerHighest = Color(0xFF242424),
+    surfaceContainerLow = Color(0xFF0B0B0B),
+    surfaceContainerLowest = Color.Black
+)
+
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+const val VISUAL_STYLE_CLASSIC = "CLASSIC"
+const val VISUAL_STYLE_MONOCHROME = "MONOCHROME"
+val LocalVisualStyle = staticCompositionLocalOf { VISUAL_STYLE_CLASSIC }
 
 @Composable
 fun MeshExpressiveTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     amoledDark: Boolean = false,
+    visualStyle: String = VISUAL_STYLE_CLASSIC,
     accentId: String = ACCENT_MONET_ID,
     customAccentArgb: Int = 0xFF6750A4.toInt(),
     wallpaperAccentArgb: Int = 0xFF6750A4.toInt(),
@@ -78,26 +134,32 @@ fun MeshExpressiveTheme(
     appFontId: String = APP_FONT_SYSTEM,
     appFontScale: Float = 1.0f,
     appFontWeightDelta: Int = 0,
+    sfProHeadingsEnabled: Boolean? = null,
     content: @Composable () -> Unit
 ) {
-    val baseColorScheme = when {
-        accentId == ACCENT_MONET_ID -> {
-            (if (dynamicColor) platformDynamicColorScheme(darkTheme) else null)
-                ?: if (darkTheme) DarkColorScheme else LightColorScheme
-        }
-        accentId == ACCENT_WALLPAPER_ID -> generateM3ColorScheme(Color(wallpaperAccentArgb), darkTheme)
-        accentId == ACCENT_CUSTOM_ID -> generateM3ColorScheme(Color(customAccentArgb), darkTheme)
-        else -> {
-            val preset = PRESET_ACCENTS.find { it.id == accentId }
-            if (preset != null) {
-                generateM3ColorScheme(preset.seedColor, darkTheme)
-            } else {
-                if (darkTheme) DarkColorScheme else LightColorScheme
+    val effectiveDarkTheme = darkTheme
+    val baseColorScheme = if (visualStyle == VISUAL_STYLE_MONOCHROME) {
+        if (darkTheme) MonochromeDarkColorScheme else MonochromeLightColorScheme
+    } else {
+        when {
+            accentId == ACCENT_MONET_ID -> {
+                (if (dynamicColor) platformDynamicColorScheme(darkTheme) else null)
+                    ?: if (darkTheme) DarkColorScheme else LightColorScheme
+            }
+            accentId == ACCENT_WALLPAPER_ID -> generateM3ColorScheme(Color(wallpaperAccentArgb), darkTheme)
+            accentId == ACCENT_CUSTOM_ID -> generateM3ColorScheme(Color(customAccentArgb), darkTheme)
+            else -> {
+                val preset = PRESET_ACCENTS.find { it.id == accentId }
+                if (preset != null) {
+                    generateM3ColorScheme(preset.seedColor, darkTheme)
+                } else {
+                    if (darkTheme) DarkColorScheme else LightColorScheme
+                }
             }
         }
     }
 
-    val amoledColorScheme = if (darkTheme && amoledDark) {
+    val amoledColorScheme = if (effectiveDarkTheme && amoledDark) {
         baseColorScheme.copy(
             background = Color.Black,
             surface = Color.Black,
@@ -136,7 +198,7 @@ fun MeshExpressiveTheme(
         translucentColorScheme
     }
 
-    ApplyPlatformSystemBars(darkTheme = darkTheme)
+    ApplyPlatformSystemBars(darkTheme = effectiveDarkTheme)
 
     @OptIn(ExperimentalMaterial3Api::class)
     val customRippleConfiguration = remember(colorScheme.primary) {
@@ -151,15 +213,29 @@ fun MeshExpressiveTheme(
         )
     }
 
+    val sfProHeadingsPref by AppFontPreferences.sfProHeadings.collectAsState()
+    val effectiveSfProHeadings = sfProHeadingsEnabled ?: sfProHeadingsPref
+
     val fontFamily = appFontFamily(appFontId, appFontWeightDelta)
-    val typography = remember(fontFamily, appFontScale, appFontWeightDelta) {
-        buildAppTypography(fontFamily, appFontScale, appFontWeightDelta)
+    val headingFontFamily = if (effectiveSfProHeadings) {
+        appFontFamily(APP_FONT_SF_PRO, appFontWeightDelta)
+    } else {
+        null
+    }
+    val typography = remember(fontFamily, headingFontFamily, appFontScale, appFontWeightDelta) {
+        buildAppTypography(
+            fontFamily = fontFamily,
+            fontScale = appFontScale,
+            fontWeightDelta = appFontWeightDelta,
+            headingFontFamily = headingFontFamily
+        )
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     CompositionLocalProvider(
         LocalRippleConfiguration provides customRippleConfiguration,
-        LocalIsDarkTheme provides darkTheme
+        LocalIsDarkTheme provides effectiveDarkTheme,
+        LocalVisualStyle provides visualStyle
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

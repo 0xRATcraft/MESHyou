@@ -11,20 +11,26 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.Notifications
@@ -60,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
@@ -76,14 +85,18 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import org.jetbrains.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import ru.ratcraft.meshyou.ui.theme.LocalIsDarkTheme
 import ru.ratcraft.meshyou.ui.theme.MeshExpressiveTheme
 import ru.ratcraft.meshyou.ui.viewmodel.MainTab
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val SymbolHome: ImageVector by lazy {
     ImageVector.Builder(
@@ -129,6 +142,7 @@ fun mainTabMeta(tab: MainTab): Triple<ImageVector, ImageVector, String> {
         MainTab.MARKS -> Triple(Icons.Rounded.BarChart, Icons.Rounded.BarChart, "Оценки")
         MainTab.EXAMS -> Triple(Icons.Rounded.School, Icons.Rounded.School, "Экзамены")
         MainTab.GIFTS -> Triple(Icons.Rounded.CardGiftcard, Icons.Rounded.CardGiftcard, "Подарки")
+        MainTab.TOURNAMENTS -> Triple(Icons.Rounded.EmojiEvents, Icons.Rounded.EmojiEvents, "Турниры")
         MainTab.RATING -> Triple(Icons.Rounded.EmojiEvents, Icons.Rounded.EmojiEvents, "Рейтинг")
         MainTab.CLASSMATES -> Triple(Icons.Rounded.Groups, Icons.Rounded.Groups, "Класс")
         MainTab.CIRCLES -> Triple(Icons.Rounded.Explore, Icons.Rounded.Explore, "Кружки")
@@ -175,10 +189,22 @@ fun ExpressiveCapsuleDock(
     val effectColorSpring = remember { spring<Color>(dampingRatio = 1.0f, stiffness = 1600f) }
     val effectFloatSpring = remember { spring<Float>(dampingRatio = 1.0f, stiffness = 1600f) }
 
-    val borderStroke = BorderStroke(
-        width = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-    )
+    val wallpaperState = LocalBlurredWallpaper.current
+    val isDarkTheme = LocalIsDarkTheme.current
+    val isGlassDock = wallpaperState.bitmap != null
+    val effectiveDockAlpha = if (isGlassDock) (dockOpacity * 0.65f).coerceIn(0.28f, 0.68f) else dockOpacity
+
+    val borderStroke = if (isGlassDock) {
+        BorderStroke(
+            width = 1.dp,
+            color = Color.White.copy(alpha = if (isDarkTheme) 0.18f else 0.45f)
+        )
+    } else {
+        BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+        )
+    }
 
     Row(
         modifier = modifier
@@ -242,8 +268,8 @@ fun ExpressiveCapsuleDock(
                     }
                 },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity),
-            shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = effectiveDockAlpha),
+            shadowElevation = if (dockOpacity >= 0.99f && !isGlassDock) 6.dp else 0.dp,
             border = borderStroke
         ) {
             BoxWithConstraints(
@@ -268,19 +294,19 @@ fun ExpressiveCapsuleDock(
                         val (activeIcon, inactiveIcon, label) = remember(tab) { mainTabMeta(tab) }
 
                         val pillColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
-                            } else {
-                                Color.Transparent
+                            targetValue = when {
+                                isSelected && isGlassDock -> Color.Transparent
+                                isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 1f)
+                                else -> Color.Transparent
                             },
                             animationSpec = effectColorSpring,
                             label = "capsulePillColor_${tab.name}"
                         )
                         val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                            targetValue = when {
+                                isSelected && isGlassDock -> MaterialTheme.colorScheme.onSurface
+                                isSelected -> MaterialTheme.colorScheme.onPrimaryContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             animationSpec = effectColorSpring,
                             label = "capsuleContentColor_${tab.name}"
@@ -303,6 +329,23 @@ fun ExpressiveCapsuleDock(
                             Modifier.width(slotMinWidth)
                         }
 
+                        val pillGlassBrush = if (isSelected && isGlassDock) {
+                            val topSheen = if (isDarkTheme) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.80f)
+                            val midGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.26f else 0.18f)
+                            val botSheen = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.48f)
+                            Brush.verticalGradient(listOf(topSheen, midGlow, botSheen))
+                        } else null
+
+                        val pillRimBrush = if (isSelected && isGlassDock) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (isDarkTheme) 0.50f else 0.90f),
+                                    Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.35f),
+                                    Color.White.copy(alpha = if (isDarkTheme) 0.28f else 0.65f)
+                                )
+                            )
+                        } else null
+
                         Surface(
                             modifier = slotWidthModifier
                                 .height(46.dp)
@@ -311,6 +354,10 @@ fun ExpressiveCapsuleDock(
                                     scaleY = activeScale
                                 }
                                 .clip(CircleShape)
+                                .then(
+                                    if (pillGlassBrush != null) Modifier.background(pillGlassBrush, CircleShape)
+                                    else Modifier
+                                )
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
@@ -319,7 +366,8 @@ fun ExpressiveCapsuleDock(
                                     onTabSelected(tab)
                                 },
                             shape = CircleShape,
-                            color = pillColor
+                            color = pillColor,
+                            border = pillRimBrush?.let { BorderStroke(1.2.dp, it) }
                         ) {
                             Row(
                                 modifier = Modifier
@@ -375,8 +423,8 @@ fun ExpressiveCapsuleDock(
                         .size(62.dp)
                         .liveDockBackdropBlur(CircleShape),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockOpacity),
-                    shadowElevation = if (dockOpacity >= 0.99f) 6.dp else 0.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = effectiveDockAlpha),
+                    shadowElevation = if (dockOpacity >= 0.99f && !isGlassDock) 6.dp else 0.dp,
                     border = borderStroke
                 ) {
                     Box(
@@ -406,6 +454,170 @@ fun ExpressiveCapsuleDock(
                     }
                 }
                 rightActionMenuContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun <T> ExpressiveLiquidGlassPillSelector(
+    items: List<T>,
+    selectedItem: T?,
+    onItemSelected: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    icon: ((T) -> ImageVector)? = null,
+    showCheckmark: Boolean = true,
+    showIndicatorDot: ((T) -> Boolean)? = null,
+    scrollable: Boolean = true,
+    useBackdropBlur: Boolean = true
+) {
+    val isDarkTheme = LocalIsDarkTheme.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val itemBounds = remember(items.size) { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val selectedIndex = items.indexOf(selectedItem)
+    val targetBounds = if (selectedIndex >= 0) itemBounds[selectedIndex] else null
+
+    val pillOffsetPx by animateFloatAsState(
+        targetValue = targetBounds?.first ?: 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "lgPillOffset"
+    )
+    val pillWidthPx by animateFloatAsState(
+        targetValue = targetBounds?.second ?: 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "lgPillWidth"
+    )
+
+    val topSheen = if (isDarkTheme) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.84f)
+    val midGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme) 0.28f else 0.20f)
+    val botSheen = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.50f)
+    val pillGlassBrush = Brush.verticalGradient(listOf(topSheen, midGlow, botSheen))
+    val pillRimBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (isDarkTheme) 0.58f else 0.94f),
+            Color.White.copy(alpha = if (isDarkTheme) 0.16f else 0.35f),
+            Color.White.copy(alpha = if (isDarkTheme) 0.32f else 0.68f)
+        )
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(50.dp)
+            .clip(CircleShape)
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                    alpha = when {
+                        useBackdropBlur && isDarkTheme -> 0.28f
+                        useBackdropBlur -> 0.44f
+                        isDarkTheme -> 0.42f
+                        else -> 0.62f
+                    }
+                ),
+                CircleShape
+            )
+            .border(
+                1.dp,
+                Color.White.copy(alpha = if (isDarkTheme) 0.18f else 0.42f),
+                CircleShape
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (selectedIndex >= 0 && pillWidthPx > 1f) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(pillOffsetPx.roundToInt(), 0) }
+                        .width(with(density) { pillWidthPx.toDp() })
+                        .height(40.dp)
+                        .background(pillGlassBrush, CircleShape)
+                        .border(1.2.dp, pillRimBrush, CircleShape)
+                )
+            }
+
+            Row(
+                modifier = if (scrollable) Modifier.fillMaxHeight() else Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val isSelected = item == selectedItem
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = spring(dampingRatio = 1f, stiffness = 900f),
+                        label = "lgPillFg_$index"
+                    )
+                    val itemIcon = icon?.invoke(item)
+                    val hasDot = showIndicatorDot?.invoke(item) == true
+
+                    Box(
+                        modifier = (if (scrollable) Modifier else Modifier.weight(1f))
+                            .height(40.dp)
+                            .onGloballyPositioned { coords ->
+                                val next = coords.positionInParent().x to coords.size.width.toFloat()
+                                if (itemBounds[index] != next) {
+                                    itemBounds[index] = next
+                                }
+                            }
+                            .clip(CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onItemSelected(item)
+                            }
+                            .padding(horizontal = if (scrollable) 14.dp else 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (itemIcon != null) {
+                                Icon(
+                                    imageVector = itemIcon,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                AnimatedVisibility(
+                                    visible = isSelected && showCheckmark,
+                                    enter = fadeIn() + expandHorizontally(),
+                                    exit = fadeOut() + shrinkHorizontally()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = label(item),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1
+                            )
+                            if (hasDot) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

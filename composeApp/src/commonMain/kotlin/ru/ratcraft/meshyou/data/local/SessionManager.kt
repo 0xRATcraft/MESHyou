@@ -41,6 +41,13 @@ class SessionManager(
     init {
         RegionRegistry.setActiveRegion(selectedRegionId, customRegionUrl)
         RegionRegistry.setCollegeRoleId(collegeRoleId)
+        if (settings.getStringOrNull("epgu_refresh_state") == null &&
+            !settings.getStringOrNull("epgu_session_id").isNullOrBlank()
+        ) {
+            settings.getStringOrNull("oauth_state")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { settings.putString("epgu_refresh_state", it) }
+        }
     }
 
     var selectedRegionId: Int
@@ -171,6 +178,10 @@ class SessionManager(
             else settings.putString("oauth_state", value)
         }
 
+    var oauthAttemptGeneration: Long
+        get() = settings.getLong("oauth_attempt_generation", 0L)
+        set(value) = settings.putLong("oauth_attempt_generation", value)
+
     var mosAccessToken: String?
         get() = settings.getStringOrNull("mos_access_token")
         set(value) {
@@ -239,6 +250,13 @@ class SessionManager(
         set(value) {
             if (value == null) settings.remove("epgu_student_id")
             else settings.putString("epgu_student_id", value)
+        }
+
+    var epguRefreshState: String?
+        get() = settings.getStringOrNull("epgu_refresh_state")
+        set(value) {
+            if (value == null) settings.remove("epgu_refresh_state")
+            else settings.putString("epgu_refresh_state", value)
         }
 
     var epguTimeMarker: String?
@@ -377,6 +395,10 @@ class SessionManager(
         get() = settings.getFloat("gpa_target_score", 4.60f)
         set(value) = settings.putFloat("gpa_target_score", value)
 
+    var fiveColorThreshold: Float
+        get() = settings.getFloat("five_color_threshold", 4.50f).coerceIn(4.00f, 5.00f)
+        set(value) = settings.putFloat("five_color_threshold", value.coerceIn(4.00f, 5.00f))
+
     var serverRoundingLimit3: Float
         get() = settings.getFloat("server_rounding_limit_3", 2.60f)
         set(value) = settings.putFloat("server_rounding_limit_3", value)
@@ -445,6 +467,10 @@ class SessionManager(
         get() = settings.getString("theme_mode", "SYSTEM")
         set(value) = settings.putString("theme_mode", value)
 
+    var visualStyle: String
+        get() = settings.getString("visual_style", "CLASSIC")
+        set(value) = settings.putString("visual_style", value)
+
     var isAmoledDark: Boolean
         get() = settings.getBoolean("is_amoled_dark", false)
         set(value) = settings.putBoolean("is_amoled_dark", value)
@@ -460,6 +486,10 @@ class SessionManager(
     var appFontWeightDelta: Int
         get() = settings.getInt("app_font_weight_delta", 0).coerceIn(-100, 200)
         set(value) = settings.putInt("app_font_weight_delta", value.coerceIn(-100, 200))
+
+    var sfProHeadingsEnabled: Boolean
+        get() = settings.getBoolean("sf_pro_headings_enabled", false)
+        set(value) = settings.putBoolean("sf_pro_headings_enabled", value)
 
     var widgetFontId: String
         get() = settings.getString("widget_font_id", "SYSTEM")
@@ -933,7 +963,7 @@ class SessionManager(
             "mesh_refresh_token", "mos_id_session", "oauth_client_is_college", "oauth_code_verifier",
             "oauth_state", "epgu_user_id", "epgu_session_id", "epgu_access_token",
             "epgu_refresh_token", "epgu_ent_token", "epgu_device_id", "epgu_student_id",
-            "epgu_time_marker", "epgu_client_secret", "epgu_role", "epgu_mdm_id",
+            "epgu_time_marker", "epgu_refresh_state", "epgu_client_secret", "epgu_role", "epgu_mdm_id",
             "epgu_is_college", "selected_child_id", "is_parent_account", "cached_children_list"
         ).forEach { settings.remove(it) }
         RegionRegistry.setCollegeRoleId("32")

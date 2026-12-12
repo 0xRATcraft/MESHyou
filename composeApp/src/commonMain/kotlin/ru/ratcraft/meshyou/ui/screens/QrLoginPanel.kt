@@ -283,7 +283,18 @@ private class QrLoginClient {
             "(?s)<form\\b[^>]*\\bid=\"${Regex.escape(formId)}\"[^>]*>",
             RegexOption.IGNORE_CASE
         )
-        val tag = formRegex.find(html)?.value ?: html
+        val directTag = formRegex.find(html)?.value
+        val nestedTag = if (directTag == null) {
+            val idIdx = html.indexOf("id=\"$formId\"")
+            if (idIdx >= 0) {
+                Regex("(?s)<form\\b[^>]*>", RegexOption.IGNORE_CASE).find(html, startIndex = idIdx)?.value
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+        val tag = directTag ?: nestedTag ?: return fallback
         val action = Regex(
             "(?s)\\baction=\"([^\"]*)\"",
             RegexOption.IGNORE_CASE
@@ -409,6 +420,7 @@ private class QrLoginClient {
             throw QrLoginException("Вход не подтверждён. Попробуйте снова")
         }
         var trustDone = false
+        var emailAttempts = 0
         for (hop in 0 until 40) {
             if (isRedirect(response)) {
                 val next = resolve(response.url, response.location!!)
@@ -419,9 +431,14 @@ private class QrLoginClient {
 
             val html = response.body
             if (html.contains("verifyDiv") || html.contains("email-code")) {
-                onStatus("Введите код из письма МЭШ")
+                onStatus(
+                    if (emailAttempts > 0) "Код не подошёл или устарел. Введите новый код из письма МЭШ"
+                    else "Введите код из письма МЭШ"
+                )
                 val code = onEmailCodeRequired()
                 if (code.isNullOrBlank()) throw QrLoginException("Ввод кода отменён")
+                emailAttempts++
+                onStatus("Проверяем код из письма…")
                 val action = formAction(html, "verifyDiv", "$QR_LOGIN/sps/login/methods/email")
                 response = withContext(Dispatchers.Default) {
                     postPage(action, mapOf("email-code" to code.trim()), response.url)
@@ -631,11 +648,21 @@ fun QrLoginPanel(
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    emailDeferred.value?.complete(emailInput.trim())
-                    emailDeferred.value = null
-                }) { Text("Подтвердить") }
+                Button(
+                    onClick = {
+                        val trimmed = emailInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            awaitingEmail = false
+                            status = "Проверяем код из письма…"
+                            emailInput = ""
+                            emailDeferred.value?.complete(trimmed)
+                            emailDeferred.value = null
+                        }
+                    },
+                    enabled = emailInput.isNotBlank()
+                ) { Text("Подтвердить") }
                 TextButton(onClick = {
+                    awaitingEmail = false
                     emailDeferred.value?.complete(null)
                     emailDeferred.value = null
                 }) { Text("Отмена") }

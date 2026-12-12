@@ -1,6 +1,9 @@
 package ru.ratcraft.meshyou.util
 
+import ru.ratcraft.meshyou.data.model.GradeScale
+import ru.ratcraft.meshyou.data.model.MarkCount
 import ru.ratcraft.meshyou.data.model.MarkItem
+import ru.ratcraft.meshyou.data.model.MarkScale
 import ru.ratcraft.meshyou.data.model.RoundingLimits
 import ru.ratcraft.meshyou.data.model.SubjectSummary
 import kotlin.math.ceil
@@ -28,8 +31,13 @@ data class SimulatedExistingMark(
             else -> original.effectiveValue
         }
 
+    /** Value used in the simulation, by the same rules as the Marks screen; null when not counted. */
+    val simCountedValue: Int?
+        get() = if (isExcluded) null
+        else (MarkScale.classify(original, overrideValue) as? MarkCount.Counted)?.value
+
     val isIncludedInCalc: Boolean
-        get() = !isExcluded && effectiveSimValue in 2..5
+        get() = simCountedValue != null
 }
 
 data class VirtualMark(
@@ -65,7 +73,12 @@ data class SimulationResult(
     val activePointsCount: Int,
     val expiredPointsCount: Int,
     val goalHints: Map<Int, List<MarkCombinationHint>>,
-    val safetyMargin: SafetyMargin?
+    val safetyMargin: SafetyMargin?,
+    val scale: GradeScale = GradeScale.UNKNOWN,
+    /** Marks that could not be counted ("4-", out of range, expired point on an unknown scale). */
+    val droppedMarksCount: Int = 0,
+    /** False when five-point thresholds do not apply (confirmed ten-point scale or average above 5). */
+    val fivePointForecast: Boolean = true
 )
 
 object MarkCalculatorEngine {
@@ -82,38 +95,55 @@ object MarkCalculatorEngine {
         showWeighted: Boolean,
         limits: RoundingLimits
     ): SimulationResult {
-        val baseAverage = subject.getEffectiveAverage(showWeighted)
-        val baseFinalMark = limits.resolveFinalMark(baseAverage)
-
+        val scale = MarkScale.scaleOf(subject.marks)
+        var baseSum = 0.0
+        var baseWeight = 0.0
         var sum = 0.0
         var weight = 0.0
-        var hasValidExisting = false
+        var droppedCount = 0
 
         for (item in existingMarks) {
-            if (item.isIncludedInCalc) {
-                hasValidExisting = true
-                val w = if (showWeighted) item.original.weight.coerceAtLeast(0.1) else 1.0
-                sum += item.effectiveSimValue * w
+            val w = if (showWeighted) item.original.weight.coerceAtLeast(0.1) else 1.0
+            // Base uses the same marks and rules as the simulation, so an unchanged set gives delta 0.
+            // (It used to be compared with the server average, which showed a fake delta.)
+            val baseValue = MarkScale.countedValue(item.original)
+            if (baseValue != null) {
+                baseSum += baseValue * w
+                baseWeight += w
+            }
+            val simValue = item.simCountedValue
+            if (simValue != null) {
+                sum += simValue * w
                 weight += w
+            } else if (!item.isExcluded && MarkScale.classify(item.original, item.overrideValue) == MarkCount.Dropped) {
+                droppedCount++
             }
         }
 
-        // Fallback if subject has averageMark from API but empty/unparsed marks list
-        if (!hasValidExisting && existingMarks.isEmpty() && subject.averageMark > 0.0) {
-            sum = subject.averageMark
-            weight = 1.0
+        // Fallback: the API sent an average but no marks list
+        if (existingMarks.isEmpty()) {
+            val fallback = subject.getEffectiveAverage(showWeighted)
+            if (fallback > 0.0) {
+                sum = fallback
+                weight = 1.0
+                baseSum = fallback
+                baseWeight = 1.0
+            }
         }
 
         for (vm in virtualMarks) {
-            if (vm.value in 2..5) {
+            if (MarkScale.isInRange(vm.value, scale)) {
                 val w = if (showWeighted) vm.weight.coerceAtLeast(0.1) else 1.0
                 sum += vm.value * w
                 weight += w
             }
         }
 
+        val baseAverage = if (baseWeight > 0.0) baseSum / baseWeight else 0.0
         val simAverage = if (weight > 0.0) sum / weight else 0.0
-        val simFinalMark = limits.resolveFinalMark(simAverage)
+        val fivePointForecast = scale != GradeScale.TEN && baseAverage <= 5.0 && simAverage <= 5.0
+        val baseFinalMark = if (fivePointForecast) limits.resolveFinalMark(baseAverage) else 0
+        val simFinalMark = if (fivePointForecast) limits.resolveFinalMark(simAverage) else 0
         val delta = if (baseAverage > 0.0 && simAverage > 0.0) simAverage - baseAverage else 0.0
 
         val activePointsCount = existingMarks.count {
@@ -123,7 +153,7 @@ object MarkCalculatorEngine {
             it.isPointLike && !it.isExcluded && it.overrideValue == null && it.original.isPointExpired
         }
 
-        val goalHints = buildGoalHints(
+        val goalHints = if (!fivePointForecast) emptyMap<Int, List<MarkCombinationHint>>() else buildGoalHints(
             sum = sum,
             weight = weight,
             simAverage = simAverage,
@@ -131,7 +161,7 @@ object MarkCalculatorEngine {
             limits = limits
         )
 
-        val safetyMargin = buildSafetyMargin(
+        val safetyMargin = if (!fivePointForecast) null else buildSafetyMargin(
             sum = sum,
             weight = weight,
             simFinalMark = simFinalMark,
@@ -149,7 +179,10 @@ object MarkCalculatorEngine {
             activePointsCount = activePointsCount,
             expiredPointsCount = expiredPointsCount,
             goalHints = goalHints,
-            safetyMargin = safetyMargin
+            safetyMargin = safetyMargin,
+            scale = scale,
+            droppedMarksCount = droppedCount,
+            fivePointForecast = fivePointForecast
         )
     }
 

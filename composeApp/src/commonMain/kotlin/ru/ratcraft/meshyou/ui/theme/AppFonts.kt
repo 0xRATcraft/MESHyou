@@ -6,11 +6,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import ru.ratcraft.meshyou.generated.resources.Res
 import ru.ratcraft.meshyou.generated.resources.caveat
 import ru.ratcraft.meshyou.generated.resources.comfortaa
 import ru.ratcraft.meshyou.generated.resources.fira_sans
 import ru.ratcraft.meshyou.generated.resources.google_sans_flex
+import ru.ratcraft.meshyou.generated.resources.impact
 import ru.ratcraft.meshyou.generated.resources.inter
 import ru.ratcraft.meshyou.generated.resources.jetbrains_mono
 import ru.ratcraft.meshyou.generated.resources.jost
@@ -21,12 +25,28 @@ import ru.ratcraft.meshyou.generated.resources.nunito
 import ru.ratcraft.meshyou.generated.resources.oswald
 import ru.ratcraft.meshyou.generated.resources.playfair_display
 import ru.ratcraft.meshyou.generated.resources.rubik
+import ru.ratcraft.meshyou.generated.resources.sf_pro
 import ru.ratcraft.meshyou.generated.resources.tektur
 import ru.ratcraft.meshyou.generated.resources.unbounded
 import org.jetbrains.compose.resources.Font
 import org.jetbrains.compose.resources.FontResource
 
 const val APP_FONT_SYSTEM = "SYSTEM"
+const val APP_FONT_SF_PRO = "SF_PRO"
+const val APP_FONT_IMPACT = "IMPACT"
+
+object AppFontPreferences {
+    private val _sfProHeadings = MutableStateFlow(false)
+    val sfProHeadings: StateFlow<Boolean> = _sfProHeadings.asStateFlow()
+
+    fun init(initialValue: Boolean) {
+        _sfProHeadings.value = initialValue
+    }
+
+    fun setSfProHeadings(enabled: Boolean) {
+        _sfProHeadings.value = enabled
+    }
+}
 
 data class AppFontOption(
     val id: String,
@@ -42,6 +62,8 @@ val APP_FONT_OPTIONS: List<AppFontOption> = listOf(
     AppFontOption("NOTHING_NDOT", "Nothing Ndot", "Точечный матричный с кириллицей", Res.font.nothing_ndot),
     AppFontOption("JETBRAINS_MONO", "JetBrains Mono", "Моноширинный терминальный", Res.font.jetbrains_mono),
     AppFontOption("INTER", "Inter", "Чистый экранный гротеск", Res.font.inter),
+    AppFontOption(APP_FONT_SF_PRO, "SF Pro", "Системный гротеск Apple", Res.font.sf_pro),
+    AppFontOption(APP_FONT_IMPACT, "Impact", "Плотный акцентный", Res.font.impact),
     AppFontOption("MANROPE", "Manrope", "Современный геометрический", Res.font.manrope),
     AppFontOption("MONTSERRAT", "Montserrat", "Выразительный геометрический", Res.font.montserrat),
     AppFontOption("RUBIK", "Rubik", "Дружелюбный полуокруглый", Res.font.rubik),
@@ -82,13 +104,14 @@ fun appFontFamily(fontId: String, @Suppress("UNUSED_PARAMETER") fontWeightDelta:
 fun buildAppTypography(
     fontFamily: FontFamily?,
     fontScale: Float = 1.0f,
-    fontWeightDelta: Int = 0
+    fontWeightDelta: Int = 0,
+    headingFontFamily: FontFamily? = null
 ): Typography {
     val base = Typography()
     val safeScale = fontScale.coerceIn(0.8f, 1.3f)
-    if (fontFamily == null && safeScale == 1.0f && fontWeightDelta == 0) return base
+    if (fontFamily == null && headingFontFamily == null && safeScale == 1.0f && fontWeightDelta == 0) return base
 
-    fun adjust(style: TextStyle): TextStyle {
+    fun adjust(style: TextStyle, overrideFamily: FontFamily? = fontFamily): TextStyle {
         val baseWeight = style.fontWeight?.weight ?: 400
         val newWeight = if (fontWeightDelta != 0) {
             FontWeight((baseWeight + fontWeightDelta).coerceIn(100, 900))
@@ -96,23 +119,25 @@ fun buildAppTypography(
             style.fontWeight
         }
         return style.copy(
-            fontFamily = fontFamily ?: style.fontFamily,
+            fontFamily = overrideFamily ?: style.fontFamily,
             fontSize = if (safeScale != 1.0f && style.fontSize.isSpecified) style.fontSize * safeScale else style.fontSize,
             lineHeight = if (safeScale != 1.0f && style.lineHeight.isSpecified) style.lineHeight * safeScale else style.lineHeight,
             fontWeight = newWeight
         )
     }
 
+    val resolvedHeadingFamily = headingFontFamily ?: fontFamily
+
     return base.copy(
-        displayLarge = adjust(base.displayLarge),
-        displayMedium = adjust(base.displayMedium),
-        displaySmall = adjust(base.displaySmall),
-        headlineLarge = adjust(base.headlineLarge),
-        headlineMedium = adjust(base.headlineMedium),
-        headlineSmall = adjust(base.headlineSmall),
-        titleLarge = adjust(base.titleLarge),
-        titleMedium = adjust(base.titleMedium),
-        titleSmall = adjust(base.titleSmall),
+        displayLarge = adjust(base.displayLarge, resolvedHeadingFamily),
+        displayMedium = adjust(base.displayMedium, resolvedHeadingFamily),
+        displaySmall = adjust(base.displaySmall, resolvedHeadingFamily),
+        headlineLarge = adjust(base.headlineLarge, resolvedHeadingFamily),
+        headlineMedium = adjust(base.headlineMedium, resolvedHeadingFamily),
+        headlineSmall = adjust(base.headlineSmall, resolvedHeadingFamily),
+        titleLarge = adjust(base.titleLarge, resolvedHeadingFamily),
+        titleMedium = adjust(base.titleMedium, resolvedHeadingFamily),
+        titleSmall = adjust(base.titleSmall, resolvedHeadingFamily),
         bodyLarge = adjust(base.bodyLarge),
         bodyMedium = adjust(base.bodyMedium),
         bodySmall = adjust(base.bodySmall),

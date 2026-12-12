@@ -79,7 +79,7 @@ actual suspend fun openBrowserUrl(url: String): Result<Unit> = withContext(Dispa
         val cmd = when {
             os.contains("linux") || os.contains("nix") -> listOf("xdg-open", url)
             os.contains("mac") -> listOf("open", url)
-            os.contains("win") -> listOf("cmd", "/c", "start", "", url)
+            os.contains("win") -> listOf("rundll32", "url.dll,FileProtocolHandler", url)
             else -> listOf("xdg-open", url)
         }
         ProcessBuilder(cmd)
@@ -213,29 +213,59 @@ private fun ensureDesktopOAuthSchemeRegistered(port: Int) {
 
 private fun ensureLinuxOAuthSchemeRegistered() {
     runCatching {
+        val cacheDir = File(getPlatformCacheDir())
+        val handlerFile = File(cacheDir, "oauth-handler.sh")
+        val handlerScript = """
+            #!/usr/bin/env sh
+            REDIRECT_URL="${'$'}{1:-}"
+            [ -n "${'$'}REDIRECT_URL" ] || exit 0
+            PORT_FILE="${'$'}HOME/.cache/mesh-expressive/oauth_port"
+            [ -f "${'$'}PORT_FILE" ] || exit 0
+            PORT="${'$'}(tr -d '[:space:]' < "${'$'}PORT_FILE" 2>/dev/null || true)"
+            [ -n "${'$'}PORT" ] || exit 0
+            if command -v curl >/dev/null 2>&1; then
+                curl -sG --data-urlencode "redirect_url=${'$'}REDIRECT_URL" "http://127.0.0.1:${'$'}PORT/callback" >/dev/null 2>&1 && exit 0
+            fi
+            if command -v python3 >/dev/null 2>&1; then
+                python3 -c 'import sys, urllib.parse, urllib.request; q=urllib.parse.urlencode({"redirect_url": sys.argv[2]}); urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/callback?{q}", timeout=5).read()' "${'$'}PORT" "${'$'}REDIRECT_URL" >/dev/null 2>&1 && exit 0
+            fi
+            if command -v wget >/dev/null 2>&1; then
+                wget -qO- --post-data="redirect_url=${'$'}REDIRECT_URL" "http://127.0.0.1:${'$'}PORT/callback" >/dev/null 2>&1 && exit 0
+            fi
+        """.trimIndent() + "\n"
+        if (!handlerFile.exists() || handlerFile.readText() != handlerScript) {
+            handlerFile.writeText(handlerScript)
+        }
+        handlerFile.setExecutable(true, false)
+
         val appsDir = File(System.getProperty("user.home"), ".local/share/applications")
         if (!appsDir.exists()) appsDir.mkdirs()
         val desktopFile = File(appsDir, "mesh-expressive-oauth.desktop")
         val content = """
             [Desktop Entry]
             Name=Mesh Expressive OAuth Handler
-            Exec=sh -c 'PORT=${'$'}(cat "${'$'}HOME/.cache/mesh-expressive/oauth_port" 2>/dev/null); if [ -n "${'$'}PORT" ]; then curl -sG --data-urlencode "redirect_url=${'$'}1" "http://127.0.0.1:${'$'}PORT/callback" >/dev/null 2>&1; fi' _ %u
+            Exec=${handlerFile.absolutePath} %u
             Type=Application
             NoDisplay=true
-            MimeType=x-scheme-handler/dnevnik-mes;x-scheme-handler/diary-po;x-scheme-handler/gosuslugi-school;
+            MimeType=x-scheme-handler/dnevnik-mes;x-scheme-handler/diary-po;x-scheme-handler/gosuslugi-school;x-scheme-handler/dnevnik-myschool;
         """.trimIndent() + "\n"
         if (!desktopFile.exists() || desktopFile.readText() != content) {
             desktopFile.writeText(content)
-            ProcessBuilder(
-                "xdg-mime",
-                "default",
-                "mesh-expressive-oauth.desktop",
-                "x-scheme-handler/dnevnik-mes",
-                "x-scheme-handler/diary-po",
-                "x-scheme-handler/gosuslugi-school"
-            ).redirectErrorStream(true).start().waitFor()
-            ProcessBuilder("update-desktop-database", appsDir.absolutePath)
-                .redirectErrorStream(true).start().waitFor()
+            runCatching {
+                ProcessBuilder(
+                    "xdg-mime",
+                    "default",
+                    "mesh-expressive-oauth.desktop",
+                    "x-scheme-handler/dnevnik-mes",
+                    "x-scheme-handler/diary-po",
+                    "x-scheme-handler/gosuslugi-school",
+                    "x-scheme-handler/dnevnik-myschool"
+                ).redirectErrorStream(true).start().waitFor()
+            }
+            runCatching {
+                ProcessBuilder("update-desktop-database", appsDir.absolutePath)
+                    .redirectErrorStream(true).start().waitFor()
+            }
         }
     }
 }
@@ -261,7 +291,7 @@ private fun ensureWindowsOAuthSchemeRegistered() {
             scriptFile.writeText(scriptContent)
         }
         val command = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"${scriptFile.absolutePath}\" \"%1\""
-        listOf("dnevnik-mes", "diary-po", "gosuslugi-school").forEach { scheme ->
+        listOf("dnevnik-mes", "diary-po", "gosuslugi-school", "dnevnik-myschool").forEach { scheme ->
             val baseKey = "HKCU\\Software\\Classes\\$scheme"
             ProcessBuilder("reg", "add", baseKey, "/ve", "/d", "URL:Mesh Expressive Protocol", "/f")
                 .redirectErrorStream(true).start().waitFor()

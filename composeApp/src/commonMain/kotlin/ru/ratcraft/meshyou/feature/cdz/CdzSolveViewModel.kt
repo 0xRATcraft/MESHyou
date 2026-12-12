@@ -21,6 +21,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -113,6 +114,8 @@ class CdzSolveViewModel(
 
     var delayedSendStatus by mutableStateOf<String?>(null)
         private set
+    var autoSolveDurationMinutes by mutableIntStateOf(0)
+        private set
     var autoFinishRemainingSec by mutableLongStateOf(0L)
         private set
     var autoFinishActive by mutableStateOf(false)
@@ -120,7 +123,15 @@ class CdzSolveViewModel(
     private var autoFinishJob: Job? = null
 
     init {
+        autoSolveDurationMinutes = sessionManager.getCdzRaw(KEY_AUTO_SOLVE_DURATION_MIN)
+            ?.toIntOrNull()?.coerceIn(0, 60) ?: 0
         openChallenge()
+    }
+
+    fun setAutoSolveDuration(minutes: Int) {
+        val clamped = minutes.coerceIn(0, 60)
+        autoSolveDurationMinutes = clamped
+        sessionManager.putCdzRaw(KEY_AUTO_SOLVE_DURATION_MIN, clamped.toString())
     }
 
     fun answerOf(taskId: Long): JsonObject = draft[taskId] ?: emptyJsonObject()
@@ -258,8 +269,26 @@ class CdzSolveViewModel(
     fun saveCurrent() {
         val task = currentTask ?: return
         if (!isAnswered(task.id)) {
-            message = "Выберите ответ или введите текст"
-            return
+            val materializedOrder = when (task.type) {
+                "answer/order" -> {
+                    val ids = orderIds(answerOf(task.id), parseOptions(task.answer))
+                    if (ids.isEmpty()) null else buildJsonObject {
+                        put("@answer_type", task.type)
+                        put("ids_order", JsonArray(ids.map { JsonPrimitive(it) }))
+                    }
+                }
+                "answer/order/multiple" -> {
+                    val groups = parseOrderMultiple(task.answer)
+                    if (groups.isEmpty()) null else orderMultipleAnswer(orderMultipleSelections(answerOf(task.id), groups))
+                }
+                else -> null
+            }
+            if (materializedOrder != null && hasAnswer(materializedOrder)) {
+                updateAnswer(task.id, materializedOrder)
+            } else {
+                message = "Выберите ответ или введите текст"
+                return
+            }
         }
         if (busy) return
         val api = client
@@ -739,6 +768,10 @@ class CdzSolveViewModel(
         }
         sessionManager.putCdzRaw(draftKey(), meshJson.encodeToString(json))
         sessionManager.putCdzRaw("${draftKey()}_saved", saved.joinToString(","))
+    }
+
+    companion object {
+        private const val KEY_AUTO_SOLVE_DURATION_MIN = "cdz_auto_solve_duration_min"
     }
 }
 
