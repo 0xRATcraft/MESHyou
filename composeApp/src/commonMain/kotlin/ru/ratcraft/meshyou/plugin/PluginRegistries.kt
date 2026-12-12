@@ -16,6 +16,14 @@ data class PluginWidgetEntry(
  */
 object PluginRegistries {
 
+    /** Формула оценки, объявленная плагином (§10 ТЗ). */
+    data class PluginFormulaEntry(
+        val pluginId: String,
+        val pluginName: String,
+        val formulaId: String,
+        val title: String
+    )
+
     fun widgets(registry: PluginRegistry = PluginManager.loadRegistry()): List<PluginWidgetEntry> =
         registry.plugins.filter { it.enabled }.flatMap { plugin ->
             val manifest = PluginManager.installedManifest(plugin) ?: return@flatMap emptyList()
@@ -36,6 +44,22 @@ object PluginRegistries {
             val manifest = PluginManager.installedManifest(plugin) ?: return@flatMap emptyList()
             manifest.contributes.behaviors.map { behavior ->
                 Triple(plugin.id, behavior.id, behavior.hook)
+            }
+        }
+
+    /** Формулы расчёта оценок, которые может применить калькулятор. */
+    fun formulas(
+        registry: PluginRegistry = PluginManager.loadRegistry()
+    ): List<PluginFormulaEntry> =
+        registry.plugins.filter { it.enabled }.flatMap { plugin ->
+            val manifest = PluginManager.installedManifest(plugin) ?: return@flatMap emptyList()
+            manifest.contributes.markFormulas.map { formula ->
+                PluginFormulaEntry(
+                    pluginId = plugin.id,
+                    pluginName = plugin.name,
+                    formulaId = formula.id,
+                    title = formula.title.ifBlank { formula.id }
+                )
             }
         }
 
