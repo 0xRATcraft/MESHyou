@@ -51,9 +51,19 @@ object PluginRuntimeHost {
 
     /** Настройки из формы плагина: JS читает их через `mesh.settings`. */
     private fun settingsJson(pluginId: String): String {
-        val values = PluginSettingsStore.load(pluginId)
-        if (values.isEmpty()) return "{}"
-        return values.entries.joinToString(",", prefix = "{", postfix = "}") { (key, value) ->
+        val stored = PluginSettingsStore.load(pluginId)
+        // Пока пользователь не сохранил форму, действуют значения по умолчанию
+        // из манифеста — иначе плагин получил бы пустой объект.
+        val defaults = PluginManager.loadRegistry()
+            .plugins.firstOrNull { it.id == pluginId }
+            ?.let { PluginManager.installedManifest(it) }
+            ?.contributes?.settings?.fields
+            ?.mapNotNull { field -> field.default?.let { field.key to it } }
+            ?.toMap()
+            .orEmpty()
+        val merged = defaults + stored
+        if (merged.isEmpty()) return "{}"
+        return merged.entries.joinToString(",", prefix = "{", postfix = "}") { (key, value) ->
             "\"${escape(key)}\":\"${escape(value)}\""
         }
     }
