@@ -18,6 +18,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.FilterListOff
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -1515,9 +1517,19 @@ fun DrawerVisibilityDialog(
     onToggleTab: (MainTab, Boolean) -> Unit,
     onDismiss: () -> Unit,
     menuStyle: String = "NEW",
-    onSelectMenuStyle: (String) -> Unit = {}
+    onSelectMenuStyle: (String) -> Unit = {},
+    tabsOrder: List<MainTab> = emptyList(),
+    onMoveTab: (MainTab, Int) -> Unit = { _, _ -> },
+    onResetMenu: (() -> Unit)? = null
 ) {
     val isTopMenu = menuStyle != "OLD"
+    val orderedTabs = remember(allDrawerTabs, tabsOrder) {
+        if (tabsOrder.isEmpty()) allDrawerTabs
+        else {
+            val rank = tabsOrder.withIndex().associate { it.value to it.index }
+            allDrawerTabs.sortedBy { rank[it] ?: Int.MAX_VALUE }
+        }
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1581,7 +1593,7 @@ fun DrawerVisibilityDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    allDrawerTabs.forEach { tab ->
+                    orderedTabs.forEachIndexed { rowIndex, tab ->
                         val isLocked = tab == MainTab.SETTINGS
                         val isChecked = isLocked || (tab in visibleTabs)
                         Surface(
@@ -1630,6 +1642,31 @@ fun DrawerVisibilityDialog(
                                             .size(18.dp)
                                     )
                                 }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    IconButton(
+                                        onClick = { onMoveTab(tab, -1) },
+                                        enabled = rowIndex > 0,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                            contentDescription = "Выше",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveTab(tab, 1) },
+                                        enabled = rowIndex < orderedTabs.lastIndex,
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = "Ниже",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                                 ExpressiveSwitch(
                                     checked = isChecked,
                                     onCheckedChange = if (isLocked) null else { checked ->
@@ -1644,8 +1681,18 @@ fun DrawerVisibilityDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (onResetMenu != null) {
+                        TextButton(
+                            onClick = onResetMenu,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("Сбросить")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)

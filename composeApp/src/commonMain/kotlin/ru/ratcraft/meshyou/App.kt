@@ -213,6 +213,7 @@ fun MeshMainApp(
     val eventsFeedPlacement by viewModel.eventsFeedPlacement.collectAsState()
     val hasUnreadEvents by viewModel.hasUnreadEvents.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    val drawerTabsOrder by viewModel.drawerTabsOrder.collectAsState()
     val menuStyle by viewModel.menuStyle.collectAsState()
     val dockOpacity by viewModel.dockOpacity.collectAsState()
     val isDesktop = isDesktopPlatform()
@@ -381,23 +382,34 @@ fun MeshMainApp(
         )
     }
 
-    val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion) {
-        if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs } else emptyList()
+    val drawerMenuRank = remember(drawerTabsOrder) {
+        if (drawerTabsOrder.isEmpty()) null
+        else drawerTabsOrder.withIndex().associate { it.value to it.index }
     }
-    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement) {
+    fun List<DrawerEntry>.sortedByMenuOrder(): List<DrawerEntry> {
+        val rank = drawerMenuRank ?: return this
+        return sortedBy { rank[it.tab] ?: Int.MAX_VALUE }
+    }
+
+    val filteredCollegeServices = remember(collegeServices, drawerVisibleTabs, isCollegeRegion, drawerMenuRank) {
+        if (isCollegeRegion) collegeServices.filter { it.tab in drawerVisibleTabs }.sortedByMenuOrder() else emptyList()
+    }
+    val filteredSchoolServices = remember(schoolServices, drawerVisibleTabs, isGosuslugiProvider, eventsFeedPlacement, drawerMenuRank) {
         schoolServices.filter { entry ->
             if (entry.tab == MainTab.EVENTS_FEED) {
                 eventsFeedPlacement == "DRAWER" && !isGosuslugiProvider
             } else {
                 entry.tab in drawerVisibleTabs && !((entry.tab == MainTab.SOFT_SKILLS || entry.tab == MainTab.CIRCLES || entry.tab == MainTab.WORKBOOK) && isGosuslugiProvider)
             }
-        }
+        }.sortedByMenuOrder()
     }
-    val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs) {
-        achievementServices.filter { it.tab in drawerVisibleTabs }
+    val filteredAchievementServices = remember(achievementServices, drawerVisibleTabs, drawerMenuRank) {
+        achievementServices.filter { it.tab in drawerVisibleTabs }.sortedByMenuOrder()
     }
-    val filteredSystemServices = remember(systemServices, drawerVisibleTabs) {
-        systemServices.filter { it.tab == MainTab.AUTH || it.tab == MainTab.SETTINGS || it.tab in drawerVisibleTabs }
+    val filteredSystemServices = remember(systemServices, drawerVisibleTabs, drawerMenuRank) {
+        systemServices
+            .filter { it.tab == MainTab.AUTH || it.tab == MainTab.SETTINGS || it.tab in drawerVisibleTabs }
+            .sortedByMenuOrder()
     }
 
     val allScrubEntries = remember(filteredCollegeServices, filteredSchoolServices, filteredAchievementServices, filteredSystemServices) {
@@ -1619,7 +1631,10 @@ fun MeshMainApp(
                 },
                 onDismiss = { showDrawerVisibilityDialog = false },
                 menuStyle = menuStyle,
-                onSelectMenuStyle = { viewModel.setMenuStyle(it) }
+                onSelectMenuStyle = { viewModel.setMenuStyle(it) },
+                tabsOrder = drawerTabsOrder,
+                onMoveTab = { tab, delta -> viewModel.moveDrawerTab(tab, delta) },
+                onResetMenu = { viewModel.resetDrawerMenu() }
             )
         }
 

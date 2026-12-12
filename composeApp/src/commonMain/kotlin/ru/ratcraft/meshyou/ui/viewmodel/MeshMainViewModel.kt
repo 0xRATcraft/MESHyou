@@ -318,6 +318,9 @@ class MeshMainViewModel(
     private val _drawerVisibleTabs = MutableStateFlow(parseDrawerVisibleTabs(sessionManager.drawerVisibleTabs))
     val drawerVisibleTabs: StateFlow<Set<MainTab>> = _drawerVisibleTabs.asStateFlow()
 
+    private val _drawerTabsOrder = MutableStateFlow(parseDrawerTabsOrder(sessionManager.drawerTabsOrder))
+    val drawerTabsOrder: StateFlow<List<MainTab>> = _drawerTabsOrder.asStateFlow()
+
     private val _menuStyle = MutableStateFlow(sessionManager.menuStyle)
     val menuStyle: StateFlow<String> = _menuStyle.asStateFlow()
 
@@ -1886,6 +1889,33 @@ class MeshMainViewModel(
         _drawerVisibleTabs.value = updated
     }
 
+    fun moveDrawerTab(tab: MainTab, delta: Int) {
+        if (tab == MainTab.AUTH) return
+        val current = currentDrawerOrder().toMutableList()
+        val index = current.indexOf(tab)
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, current.lastIndex)
+        if (target == index) return
+        current.removeAt(index)
+        current.add(target, tab)
+        sessionManager.drawerTabsOrder = current.joinToString(",") { it.name }
+        _drawerTabsOrder.value = current
+    }
+
+    fun resetDrawerTabsOrder() {
+        sessionManager.drawerTabsOrder = ""
+        _drawerTabsOrder.value = emptyList()
+    }
+
+    fun resetDrawerMenu() {
+        sessionManager.drawerVisibleTabs = DEFAULT_DRAWER_TABS.joinToString(",") { it.name }
+        _drawerVisibleTabs.value = DEFAULT_DRAWER_TABS.toMutableSet()
+        resetDrawerTabsOrder()
+    }
+
+    private fun currentDrawerOrder(): List<MainTab> =
+        _drawerTabsOrder.value.ifEmpty { DEFAULT_DRAWER_ORDER }
+
     fun clearPendingMarkSubjectScroll() { _pendingMarkSubjectScroll.value = null }
     fun clearPendingHomeworkScrollId() { _pendingHomeworkScrollId.value = null }
     fun clearPendingScheduleSubjectScroll() { _pendingScheduleSubjectScroll.value = null }
@@ -2279,8 +2309,17 @@ class MeshMainViewModel(
             .distinct()
     }
 
-    private fun parseDrawerVisibleTabs(raw: String): Set<MainTab> {
-        val parsed = raw.split(",")
+    private fun parseDrawerTabsOrder(raw: String): List<MainTab> =
+        raw.split(",")
+            .mapNotNull { name ->
+                val trimmed = name.trim()
+                if (trimmed.isEmpty()) null
+                else runCatching { MainTab.valueOf(trimmed) }.getOrNull()
+            }
+            .filter { it != MainTab.AUTH }
+            .distinct()
+
+    private fun parseDrawerVisibleTabs(raw: String): Set<MainTab> {        val parsed = raw.split(",")
             .mapNotNull { name ->
                 val trimmed = name.trim()
                 if (trimmed.isEmpty()) null
@@ -2325,6 +2364,23 @@ class MeshMainViewModel(
             MainTab.SCHEDULE,
             MainTab.HOMEWORK,
             MainTab.MARKS
+        )
+        private val DEFAULT_DRAWER_ORDER = listOf(
+            MainTab.MEALS,
+            MainTab.MOSKVENOK,
+            MainTab.ATTENDANCE,
+            MainTab.CLASSMATES,
+            MainTab.CIRCLES,
+            MainTab.SOFT_SKILLS,
+            MainTab.WORKBOOK,
+            MainTab.EVENTS_FEED,
+            MainTab.PORTFOLIO,
+            MainTab.GIFTS,
+            MainTab.TOURNAMENTS,
+            MainTab.RATING,
+            MainTab.GRADEBOOK,
+            MainTab.STUDENT_CARD,
+            MainTab.SETTINGS
         )
         private val DEFAULT_DRAWER_TABS = setOf(
             MainTab.MEALS,

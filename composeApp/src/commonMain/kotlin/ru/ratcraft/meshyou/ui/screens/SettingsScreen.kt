@@ -124,6 +124,7 @@ fun SettingsScreen(
     val dockOpacity by viewModel.dockOpacity.collectAsState()
     val dockTabs by viewModel.dockTabs.collectAsState()
     val drawerVisibleTabs by viewModel.drawerVisibleTabs.collectAsState()
+    val drawerTabsOrder by viewModel.drawerTabsOrder.collectAsState()
     val isCollegeRegion by viewModel.isCollegeRegion.collectAsState()
     val cookieSessionLogin by viewModel.cookieSessionLogin.collectAsState()
     val customClubs by viewModel.customClubs.collectAsState()
@@ -769,11 +770,11 @@ fun SettingsScreen(
                 ExpressiveSegmentedCard(index = 2, count = 5, highlighted = highlightedSettingKey == "cfg_drawer") {
                     SettingsActionRow(
                         icon = Icons.AutoMirrored.Rounded.MenuOpen,
-                        title = if (isTopMenu) "Разделы верхнего меню" else "Разделы бокового меню",
+                        title = if (isTopMenu) "Редактор главного меню" else "Редактор бокового меню",
                         subtitle = if (isTopMenu) {
-                            "Видимость и стиль верхнего меню (плитки сверху)"
+                            "Скрывайте плитки, меняйте их порядок и стиль меню"
                         } else {
-                            "Видимость и стиль бокового меню"
+                            "Скрывайте пункты, меняйте порядок и стиль бокового меню"
                         },
                         onClick = { showDrawerVisibilityDialog = true }
                     )
@@ -1582,7 +1583,10 @@ fun SettingsScreen(
             },
             onDismiss = { showDrawerVisibilityDialog = false },
             menuStyle = menuStyle,
-            onSelectMenuStyle = { viewModel.setMenuStyle(it) }
+            onSelectMenuStyle = { viewModel.setMenuStyle(it) },
+            tabsOrder = drawerTabsOrder,
+            onMoveTab = { tab, delta -> viewModel.moveDrawerTab(tab, delta) },
+            onResetMenu = { viewModel.resetDrawerMenu() }
         )
     }
 

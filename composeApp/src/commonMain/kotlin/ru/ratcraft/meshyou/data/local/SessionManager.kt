@@ -641,6 +641,10 @@ class SessionManager(
         )
         set(value) = settings.putString("drawer_visible_tabs", value)
 
+    var drawerTabsOrder: String
+        get() = settings.getString("drawer_tabs_order", "")
+        set(value) = settings.putString("drawer_tabs_order", value)
+
     var menuStyle: String
         get() = settings.getString("menu_style", "NEW")
         set(value) = settings.putString("menu_style", value)
