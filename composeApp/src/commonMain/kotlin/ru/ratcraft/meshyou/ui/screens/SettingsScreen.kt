@@ -170,7 +170,8 @@ fun SettingsScreen(
             "STUDY" to "Учёба",
             "AI" to "ИИ",
             "NOTIFICATIONS" to "Уведомления",
-            "WIDGETS" to "Виджеты"
+            "WIDGETS" to "Виджеты",
+            "PLUGINS" to "Плагины"
         )
     }
     var selectedSettingsTab by remember { mutableStateOf(settingsTabs.first()) }
@@ -1240,6 +1241,10 @@ fun SettingsScreen(
         if (selectedSettingsTab.first == "WIDGETS") {
             widgetsSettingsSection(viewModel.sessionManager)
         } // end WIDGETS
+
+        if (selectedSettingsTab.first == "PLUGINS") {
+            item { PluginsScreen(modifier = androidx.compose.ui.Modifier.fillMaxWidth()) }
+        } // end PLUGINS
 
         if (selectedSettingsTab.first == "GENERAL") {
         // 6. Section: Синхронизация и обновления
