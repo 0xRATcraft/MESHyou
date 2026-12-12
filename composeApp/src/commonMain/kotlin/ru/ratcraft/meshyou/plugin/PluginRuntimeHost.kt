@@ -100,6 +100,8 @@ object PluginRuntimeHost {
                     result
                 }
             } else {
+                // Счётчик считает сбои подряд: успешный вызов обнуляет серию.
+                if (loaded.plugin.crashes > 0) PluginSandbox.resetCrashes(pluginId)
                 result
             }
         } catch (e: Exception) {
