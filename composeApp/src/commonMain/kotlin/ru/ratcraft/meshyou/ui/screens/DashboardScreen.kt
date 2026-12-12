@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.Alignment
@@ -44,6 +45,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.ratcraft.meshyou.data.model.*
+import ru.ratcraft.meshyou.plugin.PluginCallResult
+import ru.ratcraft.meshyou.plugin.PluginPrefs
+import ru.ratcraft.meshyou.plugin.PluginRegistries
+import ru.ratcraft.meshyou.plugin.PluginRuntimeHost
+import ru.ratcraft.meshyou.plugin.PluginStrings
+import ru.ratcraft.meshyou.plugin.PluginUiParser
+import ru.ratcraft.meshyou.plugin.PluginWidgetEntry
+import ru.ratcraft.meshyou.ui.components.LocalPluginStrings
+import ru.ratcraft.meshyou.ui.components.PluginWidgetViewport
 import ru.ratcraft.meshyou.ui.components.AddDashboardBlockMenu
 import ru.ratcraft.meshyou.ui.components.DashboardEditorDock
 import ru.ratcraft.meshyou.ui.components.DraggedBlockFloatingOverlay
@@ -1253,6 +1263,104 @@ private fun DashboardBlockItemContent(
 
         DashboardBlockType.VACATIONS -> {
             vacationsCard(isEditMode)
+        }
+
+        DashboardBlockType.PLUGIN_WIDGETS -> {
+            DashboardPluginWidgetsCard()
+        }
+    }
+}
+
+/**
+ * Виджеты установленных плагинов на дашборде: тот же декларативный рендер,
+ * что и в предпросмотре, с обновлением по `refreshMs` из манифеста.
+ */
+@Composable
+private fun DashboardPluginWidgetsCard() {
+    val widgets = remember { PluginRegistries.widgets() }
+    if (widgets.isEmpty()) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    "Виджеты плагинов",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Плагины не установлены. Установите пакет на вкладке «Плагины».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        widgets.forEach { widget -> DashboardPluginWidgetCard(widget) }
+    }
+}
+
+@Composable
+private fun DashboardPluginWidgetCard(widget: PluginWidgetEntry) {
+    val locale = remember(widget.widgetId) { PluginPrefs.stringsLocale() }
+    var tick by remember(widget.widgetId) { mutableStateOf(0) }
+    val refreshMs = widget.refreshMs.coerceAtLeast(5_000L)
+    LaunchedEffect(widget.widgetId, refreshMs) {
+        while (true) {
+            delay(refreshMs)
+            tick += 1
+        }
+    }
+    val result = remember(widget.widgetId, tick) {
+        PluginRuntimeHost.callWidget(widget.pluginId, widget.widgetId)
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                widget.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                widget.pluginName,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            when (result) {
+                is PluginCallResult.Success -> {
+                    val node = remember(result.json) {
+                        runCatching {
+                            PluginUiParser.parse(Json.parseToJsonElement(result.json))
+                        }.getOrNull()
+                    }
+                    if (node == null) {
+                        Text(
+                            "Плагин вернул некорректный виджет",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        val strings = remember(locale) { PluginStrings.load(locale = locale).values }
+                        CompositionLocalProvider(LocalPluginStrings provides strings) {
+                            PluginWidgetViewport(node)
+                        }
+                    }
+                }
+
+                is PluginCallResult.Failure -> Text(
+                    "Ошибка плагина: ${result.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+
+                PluginCallResult.EngineUnavailable -> Text(
+                    "Движок плагинов не подключён в этой сборке",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

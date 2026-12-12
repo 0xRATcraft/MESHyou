@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -159,6 +160,7 @@ fun dashboardBlockIcon(type: DashboardBlockType): ImageVector = when (type) {
     DashboardBlockType.SCHEDULE -> Icons.Rounded.CalendarMonth
     DashboardBlockType.HOMEWORK -> Icons.AutoMirrored.Rounded.Assignment
     DashboardBlockType.VACATIONS -> Icons.Rounded.WbSunny
+    DashboardBlockType.PLUGIN_WIDGETS -> Icons.Rounded.Extension
 }
 
 /**
@@ -1413,6 +1415,38 @@ private fun DashboardBlockMiniPreview(
                     }
                     Text(
                         text = "Календарь",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            DashboardBlockType.PLUGIN_WIDGETS -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Extension,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Виджеты плагинов",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = "Плагины",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )

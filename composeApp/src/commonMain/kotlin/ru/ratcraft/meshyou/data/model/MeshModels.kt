@@ -2009,7 +2009,8 @@ enum class DashboardBlockType(
     RECENT_MARKS("Последние оценки", "Горизонтальная лента с указанием предмета", isCompact = false),
     SCHEDULE("Расписание", "Уроки на сегодня и завтра", isCompact = false),
     HOMEWORK("Домашние задания", "Ближайшие невыполненные задания", isCompact = false),
-    VACATIONS("Каникулы", "Ближайший период отдыха", isCompact = false);
+    VACATIONS("Каникулы", "Ближайший период отдыха", isCompact = false),
+    PLUGIN_WIDGETS("Плагины", "Виджеты установленных плагинов", isCompact = false);
 
     companion object {
         fun defaultOrder(isCollegeRegion: Boolean): List<DashboardBlockType> = buildList {
